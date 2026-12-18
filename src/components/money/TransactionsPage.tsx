@@ -191,6 +191,7 @@ export function TransactionsPage({ onImport }: { onImport: () => void }) {
                     <td>
                       {t.description}
                       {t.sourcePlatform && <span className="pill">{t.sourcePlatform}</span>}
+                      {t.linkType === "gig" && <span className="pill">Gig</span>}
                     </td>
                     <td>{c ? c.name : <span className="warn-text">Uncategorized</span>}</td>
                     <td className="small muted">{t.accountId ? accts.get(t.accountId)?.name : ""}</td>

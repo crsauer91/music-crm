@@ -46,6 +46,7 @@ export const api = {
   verifyBackup: (path: string) => invoke<Manifest>("verify_backup", { path }),
   restoreBackup: (path: string) => invoke<Manifest>("restore_backup", { path }),
   exportAll: (dest: string) => invoke<string>("export_all", { dest }),
+  openExport: (path: string) => invoke<void>("open_export", { path }),
   appVersion: () => invoke<string>("app_version"),
   readTextFile: (path: string) => invoke<string>("read_text_file", { path }),
   writeTextFile: (path: string, contents: string) => invoke<void>("write_text_file", { path, contents }),
@@ -60,8 +61,9 @@ export function errorMessage(e: unknown): string {
 }
 
 /** Asks where to save, then writes the file. Returns the path, or null if cancelled. */
-export async function saveTextAs(defaultName: string, contents: string, ext: "csv" | "json"): Promise<string | null> {
-  const path = await save({ defaultPath: defaultName, filters: [{ name: ext.toUpperCase(), extensions: [ext] }] });
+export async function saveTextAs(defaultName: string, contents: string, ext: "csv" | "json" | "ics"): Promise<string | null> {
+  const name = ext === "ics" ? "Calendar" : ext.toUpperCase();
+  const path = await save({ defaultPath: defaultName, filters: [{ name, extensions: [ext] }] });
   if (!path) return null;
   await api.writeTextFile(path, contents);
   return path;

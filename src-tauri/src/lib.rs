@@ -287,6 +287,20 @@ fn finance_pack(
     Ok(PackResult { path: path.to_string_lossy().into_owned(), missing })
 }
 
+/// Opens a file the app just exported (a Tour Sheet) in the default browser or viewer.
+#[tauri::command]
+fn open_export(path: String) -> Result<(), String> {
+    let p = Path::new(&path);
+    let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+    if !matches!(ext.as_str(), "html" | "htm" | "ics") {
+        return Err("Only exported Tour Sheets and calendar files can be opened this way.".into());
+    }
+    if !p.is_file() {
+        return Err("The exported file could not be found.".into());
+    }
+    files::open_with_system(p)
+}
+
 #[tauri::command]
 fn app_version(state: State<AppState>) -> String {
     state.version.clone()
@@ -345,6 +359,7 @@ pub fn run() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let state = init_state(app.handle()).inspect_err(|e| show_startup_error(app.handle(), e))?;
@@ -367,6 +382,7 @@ pub fn run() {
             attach_file,
             open_attachment,
             finance_pack,
+            open_export,
             app_version,
         ])
         .build(tauri::generate_context!())

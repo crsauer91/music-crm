@@ -1,6 +1,6 @@
 // Drizzle schema. Mirrors src-tauri/migrations/*.sql, which are the source of
 // truth for the database; keep both in step when adding a migration.
-import { sqliteTable, text, integer, primaryKey } from "drizzle-orm/sqlite-core";
+import { sqliteTable, text, integer, real, primaryKey } from "drizzle-orm/sqlite-core";
 
 const timestamps = {
   createdAt: text("created_at").notNull(),
@@ -312,5 +312,103 @@ export type Transaction = typeof transactions.$inferSelect;
 export type NewTransaction = typeof transactions.$inferInsert;
 export type Attachment = typeof attachments.$inferSelect;
 export type CategoryRule = typeof categoryRules.$inferSelect;
+
+// ---------- Phase 3: live ----------
+
+export const venueProfiles = sqliteTable("venue_profiles", {
+  id: text("id").primaryKey(),
+  organizationId: text("organization_id").notNull(),
+  capacity: integer("capacity"),
+  stageSpecs: text("stage_specs"),
+  paSpecs: text("pa_specs"),
+  loadInNotes: text("load_in_notes"),
+  parkingNotes: text("parking_notes"),
+  hospitality: text("hospitality"),
+  audienceNotes: text("audience_notes"),
+  paymentRating: integer("payment_rating"),
+  ...timestamps,
+});
+
+export const tours = sqliteTable("tours", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  startOn: text("start_on"),
+  endOn: text("end_on"),
+  budgetCents: integer("budget_cents"),
+  currency: text("currency").notNull().default("USD"),
+  notes: text("notes"),
+  ...timestamps,
+});
+
+export const gigStatuses = ["inquiry", "hold", "confirmed", "advanced", "played", "paid", "cancelled"] as const;
+export type GigStatus = (typeof gigStatuses)[number];
+export const dealTypes = ["guarantee", "door_split", "versus", "none"] as const;
+export type DealType = (typeof dealTypes)[number];
+
+export const gigs = sqliteTable("gigs", {
+  id: text("id").primaryKey(),
+  title: text("title"),
+  tourId: text("tour_id"),
+  venueId: text("venue_id"),
+  venueName: text("venue_name"),
+  city: text("city"),
+  region: text("region"),
+  country: text("country"),
+  status: text("status", { enum: gigStatuses }).notNull().default("inquiry"),
+  holdRank: integer("hold_rank"),
+  playOn: text("play_on").notNull(),
+  loadInAt: text("load_in_at"),
+  soundcheckAt: text("soundcheck_at"),
+  doorsAt: text("doors_at"),
+  setAt: text("set_at"),
+  setMinutes: integer("set_minutes"),
+  curfewAt: text("curfew_at"),
+  billing: text("billing"),
+  dealType: text("deal_type", { enum: dealTypes }).notNull().default("guarantee"),
+  currency: text("currency").notNull().default("USD"),
+  guaranteeCents: integer("guarantee_cents"),
+  splitPct: real("split_pct"),
+  houseCostsCents: integer("house_costs_cents"),
+  ticketPriceCents: integer("ticket_price_cents"),
+  capacity: integer("capacity"),
+  ticketsSold: integer("tickets_sold"),
+  comps: integer("comps"),
+  depositCents: integer("deposit_cents"),
+  depositDueOn: text("deposit_due_on"),
+  depositReceivedOn: text("deposit_received_on"),
+  promoterContactId: text("promoter_contact_id"),
+  dayContactId: text("day_contact_id"),
+  rider: text("rider"),
+  hospitality: text("hospitality"),
+  notes: text("notes"),
+  settledOn: text("settled_on"),
+  ...timestamps,
+});
+
+export const taskLinkTypes = ["gig", "tour", "contact", "organization"] as const;
+export type TaskLinkType = (typeof taskLinkTypes)[number];
+
+export const tasks = sqliteTable("tasks", {
+  id: text("id").primaryKey(),
+  title: text("title").notNull(),
+  dueOn: text("due_on"),
+  dueTime: text("due_time"),
+  remind: integer("remind", { mode: "boolean" }).notNull().default(true),
+  notifiedAt: text("notified_at"),
+  doneAt: text("done_at"),
+  linkType: text("link_type", { enum: taskLinkTypes }),
+  linkId: text("link_id"),
+  autoKey: text("auto_key"),
+  notes: text("notes"),
+  ...timestamps,
+});
+
+export type VenueProfile = typeof venueProfiles.$inferSelect;
+export type Tour = typeof tours.$inferSelect;
+export type NewTour = typeof tours.$inferInsert;
+export type Gig = typeof gigs.$inferSelect;
+export type NewGig = typeof gigs.$inferInsert;
+export type Task = typeof tasks.$inferSelect;
+export type NewTask = typeof tasks.$inferInsert;
 
 export const label = (s: string) => s.replace(/_/g, " ");
