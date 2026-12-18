@@ -216,3 +216,18 @@ table.compact td { padding: 0.25rem 0.4rem; font-size: 0.92em; }
   .gs-inquiry, .gs-hold, .gs-confirmed, .gs-advanced, .gs-played, .gs-paid { filter: brightness(0.9) saturate(1.1); }
   .notice-box.warn, .cal-deposit { background: #4a3a17; color: #f6dfae; }
 }
+
+/* Phase 4: releases, agreements, merch */
+.subcard { border: 1px solid var(--border); border-radius: 8px; padding: 0.6rem 0.75rem; margin: 0.5rem 0; background: var(--bg); }
+.subcard h4 { margin: 0.9rem 0 0.3rem; font-size: 0.95em; }
+.splits { margin-top: 0.25rem; }
+.rel-status, .agr-status { border-radius: 999px; padding: 0.05rem 0.55rem; font-size: 0.8em; font-weight: 600; white-space: nowrap; background: var(--bg); color: var(--muted); }
+.rs-scheduled, .as-sent { background: #e2ecfd; color: #1d4fa3; }
+.rs-released, .as-signed, .as-active { background: #dcf3e5; color: #17663a; }
+.rs-planning, .as-draft { background: #eceaf3; color: #5b5873; }
+.rs-cancelled, .as-expired, .as-terminated { background: var(--bg); color: var(--muted); text-decoration: line-through; }
+.cal-release { background: #e7e4f7; color: var(--accent); font-weight: 600; }
+.cal-agreement { background: #fde8d6; color: #9a4a0c; }
+@media (prefers-color-scheme: dark) {
+  .rs-scheduled, .as-sent, .rs-released, .as-signed, .as-active, .rs-planning, .as-draft, .cal-release, .cal-agreement { filter: brightness(0.9) saturate(1.1); }
+}

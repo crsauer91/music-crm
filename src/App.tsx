@@ -24,6 +24,10 @@ import { ToursPage } from "./components/live/ToursPage";
 import { VenuesPage } from "./components/live/VenuesPage";
 import { TourPerformancePage } from "./components/live/TourPerformancePage";
 import { TodayDigest } from "./components/live/TodayDigest";
+import { ReleasesPage } from "./components/catalog/ReleasesPage";
+import { AgreementsPage, type AgreementDefaults } from "./components/catalog/AgreementsPage";
+import { MerchPage } from "./components/catalog/MerchPage";
+import { MerchImportPage } from "./components/catalog/MerchImportPage";
 import { startReminders } from "./reminders";
 import type { Task } from "./db/schema";
 
@@ -45,6 +49,10 @@ type Page =
   | "tours"
   | "venues"
   | "tour-performance"
+  | "releases"
+  | "agreements"
+  | "merch"
+  | "merch-import"
   | "backups";
 
 // null starts a new sidebar group with that heading.
@@ -61,6 +69,10 @@ const nav: ([Page, string] | [null, string])[] = [
   ["tours", "Tours"],
   ["venues", "Venues"],
   ["tour-performance", "Tour Performance"],
+  [null, "Music"],
+  ["releases", "Releases"],
+  ["agreements", "Agreements"],
+  ["merch", "Merch"],
   [null, "Money"],
   ["transactions", "Transactions"],
   ["revenue", "Revenue Breakdown"],
@@ -72,7 +84,7 @@ const nav: ([Page, string] | [null, string])[] = [
 ];
 
 // Sub-pages that keep their parent highlighted in the sidebar.
-const parentOf: Partial<Record<Page, Page>> = { duplicates: "contacts", "statement-import": "transactions" };
+const parentOf: Partial<Record<Page, Page>> = { duplicates: "contacts", "statement-import": "transactions", "merch-import": "merch" };
 
 export default function App() {
   const [page, setPage] = useState<Page>("contacts");
@@ -82,6 +94,9 @@ export default function App() {
   // Bumped when scores are recomputed at launch so the open page reloads.
   const [dataVersion, setDataVersion] = useState(0);
   const [focusGig, setFocusGig] = useState<string | null>(null);
+  const [focusRelease, setFocusRelease] = useState<string | null>(null);
+  const [focusAgreement, setFocusAgreement] = useState<{ id: string | "new"; defaults?: AgreementDefaults } | null>(null);
+  const [focusProduct, setFocusProduct] = useState<string | null>(null);
   const [fired, setFired] = useState<Task[]>([]);
 
   const refresh = useCallback(() => {
@@ -119,12 +134,27 @@ export default function App() {
     setFocusGig(id);
     setPage("gigs");
   }, []);
+  const openRelease = useCallback((id: string) => {
+    setFocusRelease(id);
+    setPage("releases");
+  }, []);
+  const openAgreement = useCallback((id: string | "new", defaults?: AgreementDefaults) => {
+    setFocusAgreement({ id, defaults });
+    setPage("agreements");
+  }, []);
+  const openProduct = useCallback((id: string) => {
+    setFocusProduct(id);
+    setPage("merch");
+  }, []);
+  const clearRelease = useCallback(() => setFocusRelease(null), []);
+  const clearAgreement = useCallback(() => setFocusAgreement(null), []);
+  const clearProduct = useCallback(() => setFocusProduct(null), []);
 
   if (!status) return <div className="loading">Loading…</div>;
 
   return (
     <div className="shell">
-      {!status.backup_dir ? <FirstRun onDone={refresh} /> : <TodayDigest onOpenGig={openGig} onOpenTasks={() => setPage("tasks")} />}
+      {!status.backup_dir ? <FirstRun onDone={refresh} /> : <TodayDigest onOpenGig={openGig} onOpenTasks={() => setPage("tasks")} onOpenAgreement={openAgreement} onOpenProduct={openProduct} onOpenRelease={openRelease} />}
       {fired.length > 0 && (
         <div className="toast" role="status">
           <strong>Reminder</strong>
@@ -181,11 +211,15 @@ export default function App() {
         {page === "revenue" && <RevenuePage />}
         {page === "money-setup" && <MoneySetupPage />}
         {page === "gigs" && <GigsPage focus={focusGig} onFocusUsed={clearFocus} />}
-        {page === "calendar" && <CalendarPage />}
+        {page === "calendar" && <CalendarPage onOpenRelease={openRelease} onOpenAgreement={openAgreement} />}
         {page === "tasks" && <TasksPage />}
         {page === "tours" && <ToursPage />}
         {page === "venues" && <VenuesPage />}
         {page === "tour-performance" && <TourPerformancePage />}
+        {page === "releases" && <ReleasesPage focus={focusRelease} onFocusUsed={clearRelease} onOpenAgreement={openAgreement} onOpenProduct={openProduct} />}
+        {page === "agreements" && <AgreementsPage focus={focusAgreement} onFocusUsed={clearAgreement} onOpenRelease={openRelease} />}
+        {page === "merch" && <MerchPage focus={focusProduct} onFocusUsed={clearProduct} onImport={() => setPage("merch-import")} onOpenRelease={openRelease} />}
+        {page === "merch-import" && <MerchImportPage onBack={() => setPage("merch")} />}
         {page === "backups" && <BackupsPage status={status} onChanged={refresh} />}
       </main>
       <StatusBar status={status} error={backupError} onClick={() => setPage("backups")} />

@@ -17,6 +17,7 @@ import {
   type NewTour,
   type Organization,
   type Task,
+  type TaskLinkType,
   type Tour,
   type VenueProfile,
 } from "../db/schema";
@@ -205,7 +206,7 @@ export async function markNotified(ids: string[]) {
 }
 
 /** Adds template tasks that are not already there. Returns how many were added. */
-export async function addTemplateTasks(list: TemplateTask[], linkType: "gig" | "tour", linkId: string): Promise<number> {
+export async function addTemplateTasks(list: TemplateTask[], linkType: "gig" | "tour" | "release" | "agreement", linkId: string): Promise<number> {
   if (list.length === 0) return 0;
   const existing = await db
     .select({ k: tasks.autoKey })
@@ -221,7 +222,7 @@ export async function addTemplateTasks(list: TemplateTask[], linkType: "gig" | "
   return fresh.length;
 }
 
-export const tasksFor = (linkType: "gig" | "tour" | "contact" | "organization", linkId: string) =>
+export const tasksFor = (linkType: TaskLinkType, linkId: string) =>
   db
     .select()
     .from(tasks)

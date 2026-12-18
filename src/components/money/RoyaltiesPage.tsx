@@ -6,6 +6,7 @@ import { errorMessage } from "../../api";
 import { centsToPlain, currencies, parseMoney, royaltyStatus, signedCents, type RoyaltyStatus } from "../../lib/money";
 import { Field, orNull, today } from "../common";
 import { Money, useMoneyRefs } from "./common";
+import { listAgreements, type Agreement } from "../../data/catalogRepo";
 
 const payerLabel: Record<PayerType, string> = {
   pro: "PRO (ASCAP, BMI, SESAC, SOCAN, PRS…)",
@@ -29,10 +30,11 @@ interface Form {
   expected: string;
   currency: string;
   dueOn: string;
+  agreementId: string;
   notes: string;
 }
 
-const blank: Form = { payerType: "pro", organizationId: "", payerName: "", periodLabel: "", periodStart: "", periodEnd: "", expected: "", currency: "USD", dueOn: "", notes: "" };
+const blank: Form = { payerType: "pro", organizationId: "", payerName: "", periodLabel: "", periodStart: "", periodEnd: "", expected: "", currency: "USD", dueOn: "", agreementId: "", notes: "" };
 
 export function RoyaltiesPage() {
   const refs = useMoneyRefs();
@@ -42,9 +44,11 @@ export function RoyaltiesPage() {
   const [filter, setFilter] = useState<"open" | "all">("open");
   const [payments, setPayments] = useState<Transaction[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [agreements, setAgreements] = useState<Agreement[]>([]);
 
   const load = useCallback(async () => {
     setRows(await money.listRoyalties());
+    setAgreements(await listAgreements());
   }, []);
   useEffect(() => {
     load().catch((e) => setError(errorMessage(e)));
@@ -83,6 +87,7 @@ export function RoyaltiesPage() {
       expected: centsToPlain(r.expectedCents),
       currency: r.currency,
       dueOn: r.dueOn ?? "",
+      agreementId: r.agreementId ?? "",
       notes: r.notes ?? "",
     });
     setEditing(r.id);
@@ -107,7 +112,7 @@ export function RoyaltiesPage() {
         currency: form.currency,
         dueOn: orNull(form.dueOn),
         notes: orNull(form.notes),
-        agreementId: null,
+        agreementId: orNull(form.agreementId),
       });
       await load();
       setEditing(id);
@@ -258,6 +263,16 @@ export function RoyaltiesPage() {
             </Field>
             <Field label="Expected by">
               <input type="date" value={form.dueOn} onChange={(e) => setForm({ ...form, dueOn: e.target.value })} />
+            </Field>
+            <Field label="Under agreement" wide>
+              <select value={form.agreementId} onChange={(e) => setForm({ ...form, agreementId: e.target.value })}>
+                <option value="">None</option>
+                {agreements.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.title}
+                  </option>
+                ))}
+              </select>
             </Field>
             <Field label="Notes" wide>
               <textarea rows={2} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />

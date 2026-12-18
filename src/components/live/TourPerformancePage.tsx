@@ -149,7 +149,7 @@ export function TourPerformancePage() {
                   ))}
                 </tbody>
               </table>
-              <p className="muted small">Income and expenses come from transactions linked to each show. Link them from the show's Settlement section or a transaction's "For gig" box.</p>
+              <p className="muted small">Income and expenses come from transactions linked to each show. Link them from the show's Settlement section or a transaction's "Linked to" box.</p>
             </section>
           </>
         )}
