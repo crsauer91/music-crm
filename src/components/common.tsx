@@ -70,7 +70,10 @@ export function Field({ label, children, wide }: { label: string; children: Reac
 /** Turns "" into null for optional text columns. */
 export const orNull = (v: string | null | undefined) => (v && v.trim() ? v.trim() : null);
 
-export const today = () => new Date().toISOString().slice(0, 10);
+/** Today's date on this computer (local time, not UTC), as YYYY-MM-DD. */
+export const today = () => localDate(new Date());
+
+export const localDate = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
 export function ScoreBadge({ score }: { score: number }) {
   const tier = score >= 70 ? "hot" : score >= 40 ? "warm" : score >= 15 ? "mild" : "cold";

@@ -7,8 +7,23 @@ to a folder you choose (iCloud Drive, OneDrive, Google Drive or Dropbox work wel
 This started as a Salesforce design and was rescoped to a standalone desktop app.
 See the [rescoped project plan](https://claude.ai/artifact/LesWrpPwoaBNm1LHqT6EDA).
 
-**Status: version 0.3 (Phase 2, money)** on top of contacts and fans (0.2) and the
-Phase 0 foundation (database, backups, restore, export, installers). Next is Phase 3, live.
+**Status: version 0.4 (Phase 3, live)** on top of money (0.3), contacts and fans (0.2)
+and the Phase 0 foundation (database, backups, restore, export, installers). Next is
+Phase 4: releases, rights and merch.
+
+## What 0.4 adds: live
+
+| Feature | How |
+| --- | --- |
+| Venues | Venue organizations get a profile: capacity, stage, PA and engineer, load-in, parking, hospitality, audience notes and a 1–5 "how they pay" rating. Each venue shows its shows, average fill and net. |
+| Tours | Name, dates, expense budget and currency. Shows the tour's shows, what the deals are worth, income, spending against budget and net. |
+| Gigs pipeline | A board running Inquiry → Hold (with hold order) → Confirmed → Advanced → Played → Paid, plus Cancelled. Drag a card or use "Move to …". Each gig holds times (load-in, soundcheck, doors, set and length, curfew), billing, the deal (guarantee, door split after house costs, or guarantee vs. split), ticket price, capacity, tickets sold, comps, deposit and due date, promoter and day-of contacts, rider and hospitality. Upcoming view keeps played-but-unpaid shows in sight. |
+| Double-booking detection | Two confirmed shows on one date are flagged "Double-booked"; an inquiry or hold on a booked date is flagged "Date already booked"; several holds on an open date are noted. Shown on the board, the gig, the calendar and the agenda. |
+| Settlement and money links | Each gig shows what is owed under the deal, fee received, still owed and net. Record a payout or expense right from the gig, or link a transaction already imported from the bank (nearby dates are suggested). Transactions have a "For gig" box too. Linked money counts in the gig, tour, venue and Tour Performance results, and the link is in the audit log. |
+| Calendar | Month view and an agenda list of shows, deposit due dates and tasks, with conflicts outlined. **Export .ics** for Apple Calendar, Google Calendar or Outlook; re-exporting updates the same events. |
+| Tasks and reminders | Tasks with due date and optional time, linked to a gig or tour or standalone. "Add advance checklist" adds dated tasks for a confirmed show (deposit check, advance email, rider, promo, times, guest list, settlement, thank-you) without duplicates. While the app is open, reminders pop up as system notifications (and an in-app banner) at the task's time or 9 AM. A digest of overdue tasks, today's tasks, shows tonight or tomorrow, deposits due and unsettled shows appears when the app starts. |
+| Tour Performance | For a tour, one-off shows or any period: shows, attendance, average fill, income, deal value, net after expenses and budget; net by show and by city; a per-show table. |
+| Tour Sheet | A printable page for a gig or a whole tour (overview, times, address, capacity, contacts, venue specs, rider, optional deal and money). It opens in your browser, where Print → Save as PDF makes the PDF. |
 
 ## What 0.3 adds: money
 

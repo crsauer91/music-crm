@@ -12,6 +12,7 @@ pub const MIGRATIONS: &[(i64, &str, &str)] = &[
     (1, "init", include_str!("../migrations/0001_init.sql")),
     (2, "contacts_and_fans", include_str!("../migrations/0002_contacts_and_fans.sql")),
     (3, "money", include_str!("../migrations/0003_money.sql")),
+    (4, "live", include_str!("../migrations/0004_live.sql")),
 ];
 
 pub fn latest_version() -> i64 {
@@ -195,5 +196,55 @@ mod tests {
         conn.execute("DELETE FROM contacts WHERE id = 'a'", []).unwrap();
         let contact: Option<String> = conn.query_row("SELECT contact_id FROM transactions WHERE id = 't1'", [], |r| r.get(0)).unwrap();
         assert_eq!(contact, None);
+    }
+    #[test]
+    fn phase3_live_tables_link_money_and_audit() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = open(&dir.path().join("t.db")).unwrap();
+        // Upgrade path: a 0.3 database with a transaction gains the live tables.
+        let tx = conn.transaction().unwrap();
+        for m in &MIGRATIONS[..3] {
+            tx.execute_batch(m.2).unwrap();
+        }
+        tx.pragma_update(None, "user_version", 3).unwrap();
+        tx.commit().unwrap();
+        conn.execute("INSERT INTO organizations (id, name, type) VALUES ('v', 'Mohawk', 'venue')", []).unwrap();
+        conn.execute(
+            "INSERT INTO transactions (id, occurred_on, direction, amount_cents, description) VALUES ('t1', '2026-12-01', 'in', 50000, 'Gig fee')",
+            [],
+        )
+        .unwrap();
+        assert_eq!(migrate(&mut conn).unwrap(), latest_version());
+        for t in ["venue_profiles", "tours", "gigs", "tasks"] {
+            assert!(table_names(&conn).unwrap().contains(&t.to_string()), "missing {t}");
+        }
+        conn.execute("INSERT INTO venue_profiles (id, organization_id, capacity) VALUES ('vp', 'v', 300)", []).unwrap();
+        // One profile per venue.
+        assert!(conn.execute("INSERT INTO venue_profiles (id, organization_id) VALUES ('vp2', 'v')", []).is_err());
+        conn.execute("INSERT INTO tours (id, name) VALUES ('tr', 'Winter run')", []).unwrap();
+        conn.execute(
+            "INSERT INTO gigs (id, tour_id, venue_id, status, play_on, guarantee_cents) VALUES ('g', 'tr', 'v', 'hold', '2027-01-10', 50000)",
+            [],
+        )
+        .unwrap();
+        assert!(conn
+            .execute("INSERT INTO gigs (id, status, play_on) VALUES ('g2', 'maybe', '2027-01-10')", [])
+            .is_err());
+        conn.execute("UPDATE transactions SET link_type = 'gig', link_id = 'g' WHERE id = 't1'", []).unwrap();
+        let after: String = conn
+            .query_row("SELECT after FROM audit_log WHERE table_name = 'transactions' ORDER BY id DESC LIMIT 1", [], |r| r.get(0))
+            .unwrap();
+        assert!(after.contains("\"link_id\":\"g\""), "{after}");
+        // Template tasks are never added twice.
+        conn.execute("INSERT INTO tasks (id, title, auto_key) VALUES ('k1', 'Advance', 'gig:g:advance')", []).unwrap();
+        assert!(conn.execute("INSERT INTO tasks (id, title, auto_key) VALUES ('k2', 'Advance', 'gig:g:advance')", []).is_err());
+        // Reminder bookkeeping is not audited.
+        conn.execute("UPDATE tasks SET notified_at = 'x' WHERE id = 'k1'", []).unwrap();
+        let n: i64 = conn.query_row("SELECT COUNT(*) FROM audit_log WHERE table_name = 'tasks'", [], |r| r.get(0)).unwrap();
+        assert_eq!(n, 1);
+        // Deleting a tour keeps its gigs.
+        conn.execute("DELETE FROM tours WHERE id = 'tr'", []).unwrap();
+        let tour: Option<String> = conn.query_row("SELECT tour_id FROM gigs WHERE id = 'g'", [], |r| r.get(0)).unwrap();
+        assert_eq!(tour, None);
     }
 }

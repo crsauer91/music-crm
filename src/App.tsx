@@ -17,6 +17,15 @@ import { ReconcilePage } from "./components/money/ReconcilePage";
 import { RoyaltiesPage } from "./components/money/RoyaltiesPage";
 import { RevenuePage } from "./components/money/RevenuePage";
 import { MoneySetupPage } from "./components/money/MoneySetupPage";
+import { GigsPage } from "./components/live/GigsPage";
+import { CalendarPage } from "./components/live/CalendarPage";
+import { TasksPage } from "./components/live/TasksPage";
+import { ToursPage } from "./components/live/ToursPage";
+import { VenuesPage } from "./components/live/VenuesPage";
+import { TourPerformancePage } from "./components/live/TourPerformancePage";
+import { TodayDigest } from "./components/live/TodayDigest";
+import { startReminders } from "./reminders";
+import type { Task } from "./db/schema";
 
 type Page =
   | "contacts"
@@ -30,6 +39,12 @@ type Page =
   | "royalties"
   | "revenue"
   | "money-setup"
+  | "gigs"
+  | "calendar"
+  | "tasks"
+  | "tours"
+  | "venues"
+  | "tour-performance"
   | "backups";
 
 // null starts a new sidebar group with that heading.
@@ -39,6 +54,13 @@ const nav: ([Page, string] | [null, string])[] = [
   ["organizations", "Organizations"],
   ["segments", "Segments"],
   ["import", "Import contacts"],
+  [null, "Live"],
+  ["gigs", "Gigs"],
+  ["calendar", "Calendar"],
+  ["tasks", "Tasks"],
+  ["tours", "Tours"],
+  ["venues", "Venues"],
+  ["tour-performance", "Tour Performance"],
   [null, "Money"],
   ["transactions", "Transactions"],
   ["revenue", "Revenue Breakdown"],
@@ -59,6 +81,8 @@ export default function App() {
   const [segmentDraft, setSegmentDraft] = useState<SegmentFilter | null>(null);
   // Bumped when scores are recomputed at launch so the open page reloads.
   const [dataVersion, setDataVersion] = useState(0);
+  const [focusGig, setFocusGig] = useState<string | null>(null);
+  const [fired, setFired] = useState<Task[]>([]);
 
   const refresh = useCallback(() => {
     api.backupStatus().then(setStatus).catch(() => setStatus(null));
@@ -71,6 +95,7 @@ export default function App() {
       .then((n) => n > 0 && setDataVersion((v) => v + 1))
       .catch(() => {});
     const timer = window.setInterval(refresh, 60_000);
+    const stopReminders = startReminders((t) => setFired((f) => [...f, ...t].slice(-5)));
     const unlisten = [
       listen("backups-changed", () => {
         setBackupError(null);
@@ -83,17 +108,44 @@ export default function App() {
     ];
     return () => {
       window.clearInterval(timer);
+      stopReminders();
       unlisten.forEach((p) => p.then((f) => f()));
     };
   }, [refresh]);
 
   const clearDraft = useCallback(() => setSegmentDraft(null), []);
+  const clearFocus = useCallback(() => setFocusGig(null), []);
+  const openGig = useCallback((id: string) => {
+    setFocusGig(id);
+    setPage("gigs");
+  }, []);
 
   if (!status) return <div className="loading">Loading…</div>;
 
   return (
     <div className="shell">
-      {!status.backup_dir && <FirstRun onDone={refresh} />}
+      {!status.backup_dir ? <FirstRun onDone={refresh} /> : <TodayDigest onOpenGig={openGig} onOpenTasks={() => setPage("tasks")} />}
+      {fired.length > 0 && (
+        <div className="toast" role="status">
+          <strong>Reminder</strong>
+          <ul>
+            {fired.map((t) => (
+              <li key={t.id}>{t.title}</li>
+            ))}
+          </ul>
+          <div className="row">
+            <button
+              onClick={() => {
+                setFired([]);
+                setPage("tasks");
+              }}
+            >
+              Open Tasks
+            </button>
+            <button onClick={() => setFired([])}>Dismiss</button>
+          </div>
+        </div>
+      )}
       <nav className="sidebar">
         <div className="brand">Music CRM</div>
         {nav.map(([p, text]) =>
@@ -128,6 +180,12 @@ export default function App() {
         {page === "royalties" && <RoyaltiesPage />}
         {page === "revenue" && <RevenuePage />}
         {page === "money-setup" && <MoneySetupPage />}
+        {page === "gigs" && <GigsPage focus={focusGig} onFocusUsed={clearFocus} />}
+        {page === "calendar" && <CalendarPage />}
+        {page === "tasks" && <TasksPage />}
+        {page === "tours" && <ToursPage />}
+        {page === "venues" && <VenuesPage />}
+        {page === "tour-performance" && <TourPerformancePage />}
         {page === "backups" && <BackupsPage status={status} onChanged={refresh} />}
       </main>
       <StatusBar status={status} error={backupError} onClick={() => setPage("backups")} />

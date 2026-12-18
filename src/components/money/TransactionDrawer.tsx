@@ -7,6 +7,9 @@ import { api, errorMessage } from "../../api";
 import { centsToPlain, currencies, matchRule, parseMoney, royaltyStatus, taxCategories, type RuleLike } from "../../lib/money";
 import { Field, orNull, today } from "../common";
 import { CategorySelect, Money, type MoneyRefs } from "./common";
+import { listGigs } from "../../data/liveRepo";
+import { daysBetween } from "../../lib/live";
+import { gigLabel } from "../live/common";
 
 interface Form {
   occurredOn: string;
@@ -21,6 +24,7 @@ interface Form {
   contactName: string;
   sourcePlatform: string;
   royaltyExpectationId: string;
+  gigId: string;
   cleared: boolean;
   notes: string;
 }
@@ -38,6 +42,7 @@ const blank = (accountId: string | null, currency: string): Form => ({
   contactName: "",
   sourcePlatform: "",
   royaltyExpectationId: "",
+  gigId: "",
   cleared: false,
   notes: "",
 });
@@ -63,6 +68,7 @@ export function TransactionDrawer({
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [royalties, setRoyalties] = useState<money.RoyaltyRow[]>([]);
   const [rules, setRules] = useState<RuleLike[]>([]);
+  const [gigOptions, setGigOptions] = useState<{ id: string; label: string; playOn: string }[]>([]);
   const [files, setFiles] = useState<Attachment[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -70,10 +76,11 @@ export function TransactionDrawer({
   const [categoryTouched, setCategoryTouched] = useState(false);
 
   useEffect(() => {
-    Promise.all([listContacts(), money.listRoyalties(), money.listRules()]).then(([c, r, ru]) => {
+    Promise.all([listContacts(), money.listRoyalties(), money.listRules(), listGigs()]).then(([c, r, ru, gs]) => {
       setContacts(c);
       setRoyalties(r);
       setRules(ru);
+      setGigOptions(gs.filter((g) => g.status !== "cancelled").map((g) => ({ id: g.id, playOn: g.playOn, label: `${g.playOn} · ${gigLabel(g, refs.organizations)}` })));
     });
     if (!id) return;
     (async () => {
@@ -94,6 +101,7 @@ export function TransactionDrawer({
         contactName,
         sourcePlatform: t.sourcePlatform ?? "",
         royaltyExpectationId: t.royaltyExpectationId ?? "",
+        gigId: t.linkType === "gig" ? (t.linkId ?? "") : "",
         cleared: t.cleared,
         notes: t.notes ?? "",
       });
@@ -143,8 +151,12 @@ export function TransactionDrawer({
         royaltyExpectationId: orNull(form.royaltyExpectationId),
         cleared: form.cleared,
         notes: orNull(form.notes),
-        linkType: txn?.linkType ?? null,
-        linkId: txn?.linkId ?? null,
+        // A gig link replaces any other link; other link types (later phases) are kept.
+        ...(form.gigId
+          ? { linkType: "gig" as const, linkId: form.gigId }
+          : txn?.linkType && txn.linkType !== "gig"
+            ? { linkType: txn.linkType, linkId: txn.linkId }
+            : { linkType: null, linkId: null }),
         externalId: txn?.externalId ?? null,
       });
       onSaved(saved);
@@ -291,6 +303,19 @@ export function TransactionDrawer({
             </select>
           </Field>
         )}
+        <Field label="For gig" wide>
+          <select value={form.gigId} onChange={(e) => set("gigId", e.target.value)}>
+            <option value="">Not linked to a gig</option>
+            {[...gigOptions]
+              // Shows nearest the transaction date first.
+              .sort((a, b) => Math.abs(daysBetween(form.occurredOn || a.playOn, a.playOn)) - Math.abs(daysBetween(form.occurredOn || b.playOn, b.playOn)))
+              .map((g) => (
+                <option key={g.id} value={g.id}>
+                  {g.label}
+                </option>
+              ))}
+          </select>
+        </Field>
         <Field label="Notes" wide>
           <textarea rows={2} value={form.notes} onChange={(e) => set("notes", e.target.value)} />
         </Field>
