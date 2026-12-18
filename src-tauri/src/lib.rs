@@ -8,6 +8,7 @@
 mod backup;
 mod db;
 mod export;
+mod files;
 
 use backup::{BackupInfo, Manifest, Paths};
 use chrono::Local;
@@ -255,6 +256,37 @@ fn export_all(state: State<AppState>, dest: String) -> Result<String, String> {
     Ok(out.to_string_lossy().into_owned())
 }
 
+// ---------- attachments and Finance Pack ----------
+
+#[tauri::command]
+fn attach_file(state: State<AppState>, path: String, category: String) -> Result<files::StoredFile, String> {
+    files::store_attachment(&state.paths, Path::new(&path), &category)
+}
+
+#[tauri::command]
+fn open_attachment(state: State<AppState>, stored_path: String) -> Result<(), String> {
+    let full = files::resolve_attachment(&state.paths, &stored_path)?;
+    files::open_with_system(&full)
+}
+
+#[derive(Serialize)]
+struct PackResult {
+    path: String,
+    missing: Vec<String>,
+}
+
+#[tauri::command]
+fn finance_pack(
+    state: State<AppState>,
+    dest: String,
+    folder_name: String,
+    texts: Vec<files::PackText>,
+    files: Vec<files::PackFile>,
+) -> Result<PackResult, String> {
+    let (path, missing) = files::write_finance_pack(&state.paths, Path::new(&dest), &folder_name, texts, files)?;
+    Ok(PackResult { path: path.to_string_lossy().into_owned(), missing })
+}
+
 #[tauri::command]
 fn app_version(state: State<AppState>) -> String {
     state.version.clone()
@@ -332,6 +364,9 @@ pub fn run() {
             verify_backup,
             restore_backup,
             export_all,
+            attach_file,
+            open_attachment,
+            finance_pack,
             app_version,
         ])
         .build(tauri::generate_context!())

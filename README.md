@@ -7,8 +7,24 @@ to a folder you choose (iCloud Drive, OneDrive, Google Drive or Dropbox work wel
 This started as a Salesforce design and was rescoped to a standalone desktop app.
 See the [rescoped project plan](https://claude.ai/artifact/LesWrpPwoaBNm1LHqT6EDA).
 
-**Status: version 0.2 (Phase 1, contacts and fans)** on top of the Phase 0
-foundation (database, backups, restore, export, installers). Next is Phase 2, money.
+**Status: version 0.3 (Phase 2, money)** on top of contacts and fans (0.2) and the
+Phase 0 foundation (database, backups, restore, export, installers). Next is Phase 3, live.
+
+## What 0.3 adds: money
+
+| Feature | How |
+| --- | --- |
+| Transactions | Income and expenses with date, amount, currency, account, category, tax line, payer or payee (organization or person), source and notes. Filter by period, account, category and direction; bulk categorize. Amounts are stored as whole cents. |
+| Accounts | Bank accounts, cards, Stripe, PayPal and cash, each with an opening balance and currency. Shows the balance the app expects. |
+| Categories | 30 starter music categories (gig fees, streaming, PRO royalties, sync, travel, gear, mixing, commissions…), each with a US Schedule C style tax line. Transfers between your own accounts are not counted as income or expense. |
+| Receipts | Attach PDFs or photos to any transaction. They are copied into the app's attachments folder, so backups, restores and the full export include them. |
+| Statement import | CSV import from banks and cards (signed amount or debit/credit columns, US or European dates, flipped card signs), Stripe, PayPal and Bandcamp (fees split out as their own expense), and DistroKid, TuneCore and CD Baby (combined into one transaction per month). Remembers column choices, applies auto-categorize rules, skips rows already imported, backs up first, and can be undone. |
+| Auto-categorize rules | "Description contains X → category Y (and payer Z)", applied on import and when typing a new transaction. Create one from any transaction. |
+| Reconcile | Enter a statement's closing balance, tick the transactions on it, and finish when the difference is zero. Reconciled transactions are locked; the last reconciliation can be reopened. |
+| Royalties | What each PRO, SoundExchange, publisher or distributor should pay per period; link the payments as they arrive; overdue ones are flagged. |
+| Revenue Breakdown | Income, expenses and net for any period: by month, by category, by source platform and top payers. |
+| Finance Pack | One folder for your accountant for any date range: `transactions.csv`, `summary_by_category.csv`, `summary_by_tax_line.csv`, a README and every receipt named by date, description and amount. |
+| Audit trail | Every change to a transaction, account or royalty expectation is recorded in the audit log. |
 
 ## What 0.2 adds: contacts and fans
 
@@ -84,7 +100,7 @@ Prerequisites: [Node 22+](https://nodejs.org), [Rust](https://rustup.rs) and the
 npm install
 npm run tauri dev       # run the app with hot reload
 npm test                # frontend tests
-cd src-tauri && cargo test   # backup, restore, retention, migration, export tests
+cd src-tauri && cargo test   # backup, restore, retention, migration, export, attachment tests
 npm run tauri build     # build for this machine (or use scripts/build-*)
 ```
 
@@ -95,15 +111,20 @@ src/                     React + TypeScript interface
   db/schema.ts           Drizzle schema (mirrors the SQL migrations)
   db/client.ts           Drizzle over the Rust-owned SQLite connection
   data/repo.ts           Data access used by the screens (queries, merges, erasure, imports)
+  data/moneyRepo.ts      Data access for money (transactions, accounts, rules, royalties, reconciliation)
   lib/                   Pure logic with unit tests: CSV, import mapping and plan,
-                         dedupe and merge, engagement score, segments
+                         dedupe and merge, engagement score, segments, money,
+                         statement import, Finance Pack
   components/            Screens: Contacts, Organizations, Segments, Import,
                          Duplicates, Backups & data, first-run, status bar
+  components/money/      Transactions, Import statement, Reconcile, Royalties,
+                         Revenue Breakdown, Money setup
 src-tauri/
   migrations/            Numbered SQL migrations (source of truth for the schema)
   src/db.rs              Connection and migration runner
   src/backup.rs          Backup, retention, verify and restore
   src/export.rs          CSV / JSON export
+  src/files.rs           Attachments (receipts) and the Finance Pack folder
   src/lib.rs             Tauri commands, startup, daily backup scheduler
 .github/workflows/       CI tests and installer builds
 docs/RELEASING.md        Releases, updater key and code signing

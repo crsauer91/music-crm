@@ -111,3 +111,44 @@ table.mapping tr.unmapped td:first-child { color: var(--muted); }
 .counts strong { font-size: 1.3rem; display: block; }
 details { margin: 0.5rem 0; }
 summary { cursor: pointer; color: var(--accent); }
+
+/* ---------- Phase 2: money ---------- */
+.nav-group { color: var(--muted); font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.06em; padding: 0.9rem 0.75rem 0.2rem; }
+.nav-group:first-of-type { padding-top: 0; }
+.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.money { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.money.in, .ok-text { color: var(--ok); }
+.money.out { color: var(--text); }
+.warn-text { color: var(--warn); }
+.totals { margin: 0 0 0.75rem; gap: 1.25rem; }
+.bulk { padding: 0.6rem 1rem; }
+td .pill { margin-left: 0.4rem; }
+.status { border-radius: 999px; padding: 0.05rem 0.55rem; font-size: 0.8em; font-weight: 600; white-space: nowrap; }
+.status-paid { background: #dcf3e5; color: #17663a; }
+.status-partial { background: #e7e4f7; color: var(--accent); }
+.status-overdue { background: #fde2e1; color: #a61b1b; }
+.status-expected { background: var(--bg); color: var(--muted); }
+.reconcile-summary.balanced { border-color: var(--ok); }
+.kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; }
+.kpi { display: flex; flex-direction: column; gap: 0.25rem; }
+.kpi strong { font-size: 1.6rem; font-variant-numeric: tabular-nums; }
+.two-col { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 0 1rem; }
+.three-col { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0.5rem 1.5rem; margin-top: 0.75rem; }
+.plain-list { list-style: none; margin: 0; padding: 0; }
+.plain-list li { padding: 0.15rem 0; }
+.barlist { list-style: none; margin: 0; padding: 0; }
+.barlist li { display: grid; grid-template-columns: minmax(7rem, 38%) 1fr auto; gap: 0.6rem; align-items: center; padding: 0.2rem 0; }
+.bar-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar-track { height: 10px; }
+.bar { display: block; height: 100%; border-radius: 0 4px 4px 0; }
+.bar-in { background: var(--accent); }
+.bar-out { background: #d08a3a; }
+.bar-value { font-variant-numeric: tabular-nums; text-align: right; min-width: 6rem; }
+.legend { margin-left: auto; display: inline-flex; align-items: center; gap: 0.35rem; color: var(--muted); font-size: 0.85em; }
+.swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-left: 0.5rem; }
+.months { display: flex; align-items: stretch; gap: 4px; height: 180px; margin-top: 0.75rem; }
+.month { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.month-bars { flex: 1; display: flex; align-items: flex-end; justify-content: center; gap: 2px; border-bottom: 1px solid var(--border); }
+.vbar { width: 40%; max-width: 18px; border-radius: 3px 3px 0 0; }
+.month-label { font-size: 0.75em; color: var(--muted); text-align: center; padding-top: 0.25rem; white-space: nowrap; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

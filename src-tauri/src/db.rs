@@ -11,6 +11,7 @@ use std::path::Path;
 pub const MIGRATIONS: &[(i64, &str, &str)] = &[
     (1, "init", include_str!("../migrations/0001_init.sql")),
     (2, "contacts_and_fans", include_str!("../migrations/0002_contacts_and_fans.sql")),
+    (3, "money", include_str!("../migrations/0003_money.sql")),
 ];
 
 pub fn latest_version() -> i64 {
@@ -146,5 +147,53 @@ mod tests {
             .query_row("SELECT email, engagement_score FROM contacts WHERE id = 'a'", [], |r| Ok((r.get(0)?, r.get(1)?)))
             .unwrap();
         assert_eq!((email.as_str(), score), ("ada@example.com", 0));
+    }
+
+    #[test]
+    fn phase2_money_tables_seed_categories_and_audit() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = open(&dir.path().join("t.db")).unwrap();
+        // Upgrade path: a 0.2 database with a contact gains the money tables.
+        let tx = conn.transaction().unwrap();
+        tx.execute_batch(MIGRATIONS[0].2).unwrap();
+        tx.execute_batch(MIGRATIONS[1].2).unwrap();
+        tx.pragma_update(None, "user_version", 2).unwrap();
+        tx.commit().unwrap();
+        conn.execute("INSERT INTO contacts (id, name) VALUES ('a', 'Ada')", []).unwrap();
+        assert_eq!(migrate(&mut conn).unwrap(), latest_version());
+        for t in ["accounts", "categories", "transactions", "attachments", "category_rules", "reconciliations", "royalty_expectations", "money_imports"] {
+            assert!(table_names(&conn).unwrap().contains(&t.to_string()), "missing {t}");
+        }
+        let cats: i64 = conn.query_row("SELECT COUNT(*) FROM categories WHERE kind = 'income'", [], |r| r.get(0)).unwrap();
+        assert!(cats >= 10);
+
+        conn.execute("INSERT INTO accounts (id, name) VALUES ('acc', 'Checking')", []).unwrap();
+        conn.execute(
+            "INSERT INTO transactions (id, account_id, occurred_on, direction, amount_cents, description, category_id, contact_id, row_hash)
+             VALUES ('t1', 'acc', '2026-12-01', 'in', 50000, 'Gig fee', 'cat_live_fees', 'a', 'h1')",
+            [],
+        )
+        .unwrap();
+        // Negative amounts are rejected (direction carries the sign).
+        assert!(conn
+            .execute("INSERT INTO transactions (id, occurred_on, direction, amount_cents, description) VALUES ('t2', '2026-12-01', 'out', -5, 'x')", [])
+            .is_err());
+        // The same statement row cannot be imported twice.
+        assert!(conn
+            .execute("INSERT INTO transactions (id, occurred_on, direction, amount_cents, description, row_hash) VALUES ('t3', '2026-12-01', 'in', 5, 'x', 'h1')", [])
+            .is_err());
+        conn.execute("UPDATE transactions SET amount_cents = 45000 WHERE id = 't1'", []).unwrap();
+        let actions: Vec<String> = conn
+            .prepare("SELECT action FROM audit_log WHERE table_name = 'transactions' ORDER BY id")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(actions, vec!["create", "update"]);
+        // Erasing a contact keeps the money but drops the link.
+        conn.execute("DELETE FROM contacts WHERE id = 'a'", []).unwrap();
+        let contact: Option<String> = conn.query_row("SELECT contact_id FROM transactions WHERE id = 't1'", [], |r| r.get(0)).unwrap();
+        assert_eq!(contact, None);
     }
 }
