@@ -7,9 +7,23 @@ to a folder you choose (iCloud Drive, OneDrive, Google Drive or Dropbox work wel
 This started as a Salesforce design and was rescoped to a standalone desktop app.
 See the [rescoped project plan](https://claude.ai/artifact/LesWrpPwoaBNm1LHqT6EDA).
 
-**Status: Phase 0 (foundation).** App shell, database with migrations, backups,
-restore, export, and installers. A minimal Contacts screen exists so there is
-real data to back up; the full contacts and fans module is Phase 1.
+**Status: version 0.2 (Phase 1, contacts and fans)** on top of the Phase 0
+foundation (database, backups, restore, export, installers). Next is Phase 2, money.
+
+## What 0.2 adds: contacts and fans
+
+| Feature | How |
+| --- | --- |
+| Contacts | Fans, venue contacts, collaborators, industry and media, with two emails and phones, job title, organization, location, birthday, socials, preferred channel and notes. Search, filter by type and tag, sort by engagement. |
+| Organizations | Venues, labels, distributors, PROs, publishers, retailers, sync agencies, media outlets, management and promoters, with the people linked to each. |
+| Interactions | A timeline per contact (email, call, text, DM, in person, show, meeting, purchase) with follow-up dates. Follow-ups due this week show at the top of Contacts. |
+| Relationships | Link a person to another person or an organization, with a role and a 1–5 strength. |
+| Tags | Free tags on contacts and organizations, created as you type. |
+| Engagement score | 0–100, from how recently and how often you have been in touch, shows attended and purchases, plus a reachable email and consent. Recomputed at every launch. |
+| Segments | Saved filters (types, tags any/all/none, location, organization, score, recent or lapsed contact, consent). Export a segment for Mailchimp or as a plain CSV. |
+| CSV import | Recognises Salesforce (Data Export / Data Loader), Mailchimp, Shopify, Bandcamp and Eventbrite exports and matches columns by name for anything else. Remembers your column choices per file layout. Previews what will happen, takes a backup first, and writes everything in one transaction. |
+| No duplicates | Rows are matched to existing people by the ID from the other system, any email or any phone; you choose to merge (fill blanks or overwrite) or skip. Rows already imported are skipped, so the same report can be imported every month. **Find duplicates** lists look-alikes (including same name in the same city) and merges them, moving interactions, tags and relationships. |
+| Privacy | Consent date and source on every person, opt-out that survives merges, **Export this person** (JSON of everything held) and **Erase this person** (removes the person and their change history). |
 
 ## What Phase 0 does
 
@@ -80,7 +94,11 @@ npm run tauri build     # build for this machine (or use scripts/build-*)
 src/                     React + TypeScript interface
   db/schema.ts           Drizzle schema (mirrors the SQL migrations)
   db/client.ts           Drizzle over the Rust-owned SQLite connection
-  components/            Screens: Contacts, Backups & data, first-run, status bar
+  data/repo.ts           Data access used by the screens (queries, merges, erasure, imports)
+  lib/                   Pure logic with unit tests: CSV, import mapping and plan,
+                         dedupe and merge, engagement score, segments
+  components/            Screens: Contacts, Organizations, Segments, Import,
+                         Duplicates, Backups & data, first-run, status bar
 src-tauri/
   migrations/            Numbered SQL migrations (source of truth for the schema)
   src/db.rs              Connection and migration runner

@@ -1,6 +1,6 @@
 [package]
 name = "music-crm"
-version = "0.1.0"
+version = "0.2.0"
 description = "Local-first music CRM for independent artists"
 authors = ["Christopher Sauer"]
 edition = "2021"

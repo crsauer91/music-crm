@@ -8,7 +8,10 @@
 use rusqlite::Connection;
 use std::path::Path;
 
-pub const MIGRATIONS: &[(i64, &str, &str)] = &[(1, "init", include_str!("../migrations/0001_init.sql"))];
+pub const MIGRATIONS: &[(i64, &str, &str)] = &[
+    (1, "init", include_str!("../migrations/0001_init.sql")),
+    (2, "contacts_and_fans", include_str!("../migrations/0002_contacts_and_fans.sql")),
+];
 
 pub fn latest_version() -> i64 {
     MIGRATIONS.last().map(|m| m.0).unwrap_or(0)
@@ -103,5 +106,45 @@ mod tests {
             .collect::<Result<_, _>>()
             .unwrap();
         assert_eq!(actions, vec!["create", "delete"]);
+    }
+
+    #[test]
+    fn phase1_tables_and_derived_fields_are_not_audited() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = open(&dir.path().join("t.db")).unwrap();
+        migrate(&mut conn).unwrap();
+        for t in ["organizations", "relationships", "interactions", "tags", "record_tags", "segments", "imports"] {
+            assert!(table_names(&conn).unwrap().contains(&t.to_string()), "missing {t}");
+        }
+        conn.execute("INSERT INTO organizations (id, name, type) VALUES ('o', 'Mohawk', 'venue')", []).unwrap();
+        conn.execute("INSERT INTO contacts (id, name, organization_id) VALUES ('a', 'Ada', 'o')", []).unwrap();
+        conn.execute("INSERT INTO interactions (id, contact_id, occurred_at, summary) VALUES ('i', 'a', '2026-12-01', 'Met at show')", []).unwrap();
+        // Score updates are derived and must not flood the audit log.
+        conn.execute("UPDATE contacts SET engagement_score = 40 WHERE id = 'a'", []).unwrap();
+        conn.execute("UPDATE contacts SET city = 'Austin' WHERE id = 'a'", []).unwrap();
+        let n: i64 = conn
+            .query_row("SELECT COUNT(*) FROM audit_log WHERE table_name = 'contacts' AND record_id = 'a'", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(n, 2);
+        // Hard delete (erase) cascades to interactions.
+        conn.execute("DELETE FROM contacts WHERE id = 'a'", []).unwrap();
+        let left: i64 = conn.query_row("SELECT COUNT(*) FROM interactions", [], |r| r.get(0)).unwrap();
+        assert_eq!(left, 0);
+    }
+
+    #[test]
+    fn upgrades_a_version_1_database_keeping_contacts() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = open(&dir.path().join("t.db")).unwrap();
+        let tx = conn.transaction().unwrap();
+        tx.execute_batch(MIGRATIONS[0].2).unwrap();
+        tx.pragma_update(None, "user_version", 1).unwrap();
+        tx.commit().unwrap();
+        conn.execute("INSERT INTO contacts (id, name, email) VALUES ('a', 'Ada', 'ada@example.com')", []).unwrap();
+        assert_eq!(migrate(&mut conn).unwrap(), latest_version());
+        let (email, score): (String, i64) = conn
+            .query_row("SELECT email, engagement_score FROM contacts WHERE id = 'a'", [], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap();
+        assert_eq!((email.as_str(), score), ("ada@example.com", 0));
     }
 }

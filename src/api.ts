@@ -1,5 +1,6 @@
 // Typed wrappers around the Rust commands in src-tauri/src/lib.rs.
 import { invoke } from "@tauri-apps/api/core";
+import { save } from "@tauri-apps/plugin-dialog";
 
 export type BackupKind = "auto" | "manual" | "pre-migration" | "pre-update" | "pre-restore" | "pre-import";
 
@@ -39,8 +40,18 @@ export const api = {
   restoreBackup: (path: string) => invoke<Manifest>("restore_backup", { path }),
   exportAll: (dest: string) => invoke<string>("export_all", { dest }),
   appVersion: () => invoke<string>("app_version"),
+  readTextFile: (path: string) => invoke<string>("read_text_file", { path }),
+  writeTextFile: (path: string, contents: string) => invoke<void>("write_text_file", { path, contents }),
 };
 
 export function errorMessage(e: unknown): string {
   return typeof e === "string" ? e : e instanceof Error ? e.message : JSON.stringify(e);
+}
+
+/** Asks where to save, then writes the file. Returns the path, or null if cancelled. */
+export async function saveTextAs(defaultName: string, contents: string, ext: "csv" | "json"): Promise<string | null> {
+  const path = await save({ defaultPath: defaultName, filters: [{ name: ext.toUpperCase(), extensions: [ext] }] });
+  if (!path) return null;
+  await api.writeTextFile(path, contents);
+  return path;
 }
