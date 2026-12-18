@@ -170,6 +170,128 @@ export const auditLog = sqliteTable("audit_log", {
   after: text("after"),
 });
 
+// ---------- Phase 2: money ----------
+
+export const accountKinds = ["bank", "card", "stripe", "paypal", "cash", "other"] as const;
+export type AccountKind = (typeof accountKinds)[number];
+
+export const accounts = sqliteTable("accounts", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  kind: text("kind", { enum: accountKinds }).notNull().default("bank"),
+  currency: text("currency").notNull().default("USD"),
+  openingBalanceCents: integer("opening_balance_cents").notNull().default(0),
+  openingDate: text("opening_date"),
+  notes: text("notes"),
+  archived: integer("archived", { mode: "boolean" }).notNull().default(false),
+  ...timestamps,
+});
+
+export const categoryKinds = ["income", "expense", "transfer"] as const;
+export type CategoryKind = (typeof categoryKinds)[number];
+
+export const categories = sqliteTable("categories", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  kind: text("kind", { enum: categoryKinds }).notNull(),
+  taxCategory: text("tax_category"),
+  sort: integer("sort").notNull().default(0),
+  ...timestamps,
+});
+
+export const payerTypes = ["pro", "soundexchange", "publisher", "distributor", "label", "sync", "other"] as const;
+export type PayerType = (typeof payerTypes)[number];
+
+export const royaltyExpectations = sqliteTable("royalty_expectations", {
+  id: text("id").primaryKey(),
+  payerType: text("payer_type", { enum: payerTypes }).notNull().default("pro"),
+  organizationId: text("organization_id"),
+  payerName: text("payer_name").notNull(),
+  periodLabel: text("period_label").notNull(),
+  periodStart: text("period_start"),
+  periodEnd: text("period_end"),
+  expectedCents: integer("expected_cents").notNull().default(0),
+  currency: text("currency").notNull().default("USD"),
+  dueOn: text("due_on"),
+  agreementId: text("agreement_id"),
+  notes: text("notes"),
+  ...timestamps,
+});
+
+export const reconciliations = sqliteTable("reconciliations", {
+  id: text("id").primaryKey(),
+  accountId: text("account_id").notNull(),
+  statementDate: text("statement_date").notNull(),
+  closingBalanceCents: integer("closing_balance_cents").notNull(),
+  status: text("status", { enum: ["open", "done"] }).notNull().default("open"),
+  completedAt: text("completed_at"),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
+});
+
+export const moneyImports = sqliteTable("money_imports", {
+  id: text("id").primaryKey(),
+  accountId: text("account_id"),
+  fileName: text("file_name").notNull(),
+  preset: text("preset"),
+  mapping: text("mapping").notNull(),
+  rowsTotal: integer("rows_total").notNull().default(0),
+  created: integer("created").notNull().default(0),
+  skipped: integer("skipped").notNull().default(0),
+  createdAt: text("created_at").notNull(),
+});
+
+export const directions = ["in", "out"] as const;
+export type Direction = (typeof directions)[number];
+export const linkTypes = ["gig", "release", "product", "agreement"] as const;
+
+export const transactions = sqliteTable("transactions", {
+  id: text("id").primaryKey(),
+  accountId: text("account_id"),
+  occurredOn: text("occurred_on").notNull(),
+  direction: text("direction", { enum: directions }).notNull(),
+  amountCents: integer("amount_cents").notNull(),
+  currency: text("currency").notNull().default("USD"),
+  description: text("description").notNull(),
+  categoryId: text("category_id"),
+  taxCategory: text("tax_category"),
+  sourcePlatform: text("source_platform"),
+  contactId: text("contact_id"),
+  organizationId: text("organization_id"),
+  royaltyExpectationId: text("royalty_expectation_id"),
+  linkType: text("link_type", { enum: linkTypes }),
+  linkId: text("link_id"),
+  cleared: integer("cleared", { mode: "boolean" }).notNull().default(false),
+  reconciliationId: text("reconciliation_id"),
+  externalId: text("external_id"),
+  importId: text("import_id"),
+  rowHash: text("row_hash"),
+  notes: text("notes"),
+  ...timestamps,
+});
+
+export const attachments = sqliteTable("attachments", {
+  id: text("id").primaryKey(),
+  recordType: text("record_type").notNull(),
+  recordId: text("record_id").notNull(),
+  fileName: text("file_name").notNull(),
+  storedPath: text("stored_path").notNull(),
+  sha256: text("sha256").notNull(),
+  sizeBytes: integer("size_bytes").notNull(),
+  createdAt: text("created_at").notNull(),
+  deletedAt: text("deleted_at"),
+});
+
+export const categoryRules = sqliteTable("category_rules", {
+  id: text("id").primaryKey(),
+  matchText: text("match_text").notNull(),
+  direction: text("direction", { enum: directions }),
+  categoryId: text("category_id").notNull(),
+  organizationId: text("organization_id"),
+  priority: integer("priority").notNull().default(100),
+  ...timestamps,
+});
+
 export type Contact = typeof contacts.$inferSelect;
 export type NewContact = typeof contacts.$inferInsert;
 export type Organization = typeof organizations.$inferSelect;
@@ -179,5 +301,16 @@ export type Relationship = typeof relationships.$inferSelect;
 export type Tag = typeof tags.$inferSelect;
 export type Segment = typeof segments.$inferSelect;
 export type ImportRun = typeof imports.$inferSelect;
+export type Account = typeof accounts.$inferSelect;
+export type NewAccount = typeof accounts.$inferInsert;
+export type Category = typeof categories.$inferSelect;
+export type RoyaltyExpectation = typeof royaltyExpectations.$inferSelect;
+export type NewRoyaltyExpectation = typeof royaltyExpectations.$inferInsert;
+export type Reconciliation = typeof reconciliations.$inferSelect;
+export type MoneyImport = typeof moneyImports.$inferSelect;
+export type Transaction = typeof transactions.$inferSelect;
+export type NewTransaction = typeof transactions.$inferInsert;
+export type Attachment = typeof attachments.$inferSelect;
+export type CategoryRule = typeof categoryRules.$inferSelect;
 
 export const label = (s: string) => s.replace(/_/g, " ");

@@ -11,16 +11,46 @@ import { SegmentsPage } from "./components/SegmentsPage";
 import { ImportPage } from "./components/ImportPage";
 import { DuplicatesPage } from "./components/DuplicatesPage";
 import { BackupsPage } from "./components/BackupsPage";
+import { TransactionsPage } from "./components/money/TransactionsPage";
+import { StatementImportPage } from "./components/money/StatementImportPage";
+import { ReconcilePage } from "./components/money/ReconcilePage";
+import { RoyaltiesPage } from "./components/money/RoyaltiesPage";
+import { RevenuePage } from "./components/money/RevenuePage";
+import { MoneySetupPage } from "./components/money/MoneySetupPage";
 
-type Page = "contacts" | "duplicates" | "organizations" | "segments" | "import" | "backups";
+type Page =
+  | "contacts"
+  | "duplicates"
+  | "organizations"
+  | "segments"
+  | "import"
+  | "transactions"
+  | "statement-import"
+  | "reconcile"
+  | "royalties"
+  | "revenue"
+  | "money-setup"
+  | "backups";
 
-const nav: [Page, string][] = [
+// null starts a new sidebar group with that heading.
+const nav: ([Page, string] | [null, string])[] = [
+  [null, "People"],
   ["contacts", "Contacts"],
   ["organizations", "Organizations"],
   ["segments", "Segments"],
-  ["import", "Import"],
+  ["import", "Import contacts"],
+  [null, "Money"],
+  ["transactions", "Transactions"],
+  ["revenue", "Revenue Breakdown"],
+  ["royalties", "Royalties"],
+  ["reconcile", "Reconcile"],
+  ["money-setup", "Money setup"],
+  [null, "Data"],
   ["backups", "Backups & data"],
 ];
+
+// Sub-pages that keep their parent highlighted in the sidebar.
+const parentOf: Partial<Record<Page, Page>> = { duplicates: "contacts", "statement-import": "transactions" };
 
 export default function App() {
   const [page, setPage] = useState<Page>("contacts");
@@ -66,11 +96,17 @@ export default function App() {
       {!status.backup_dir && <FirstRun onDone={refresh} />}
       <nav className="sidebar">
         <div className="brand">Music CRM</div>
-        {nav.map(([p, text]) => (
-          <button key={p} className={page === p || (p === "contacts" && page === "duplicates") ? "active" : ""} onClick={() => setPage(p)}>
-            {text}
-          </button>
-        ))}
+        {nav.map(([p, text]) =>
+          p === null ? (
+            <div key={text} className="nav-group">
+              {text}
+            </div>
+          ) : (
+            <button key={p} className={page === p || parentOf[page] === p ? "active" : ""} onClick={() => setPage(p)}>
+              {text}
+            </button>
+          ),
+        )}
       </nav>
       <main className="content" key={dataVersion}>
         {page === "contacts" && (
@@ -86,6 +122,12 @@ export default function App() {
         {page === "organizations" && <OrganizationsPage />}
         {page === "segments" && <SegmentsPage draft={segmentDraft} onDraftUsed={clearDraft} />}
         {page === "import" && <ImportPage />}
+        {page === "transactions" && <TransactionsPage onImport={() => setPage("statement-import")} />}
+        {page === "statement-import" && <StatementImportPage onBack={() => setPage("transactions")} />}
+        {page === "reconcile" && <ReconcilePage onSetup={() => setPage("money-setup")} />}
+        {page === "royalties" && <RoyaltiesPage />}
+        {page === "revenue" && <RevenuePage />}
+        {page === "money-setup" && <MoneySetupPage />}
         {page === "backups" && <BackupsPage status={status} onChanged={refresh} />}
       </main>
       <StatusBar status={status} error={backupError} onClick={() => setPage("backups")} />

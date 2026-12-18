@@ -31,6 +31,13 @@ export interface BackupStatus {
   data_dir: string;
 }
 
+export interface StoredFile {
+  file_name: string;
+  stored_path: string;
+  sha256: string;
+  size_bytes: number;
+}
+
 export const api = {
   backupStatus: () => invoke<BackupStatus>("backup_status"),
   setBackupDir: (path: string) => invoke<BackupInfo>("set_backup_dir", { path }),
@@ -42,6 +49,10 @@ export const api = {
   appVersion: () => invoke<string>("app_version"),
   readTextFile: (path: string) => invoke<string>("read_text_file", { path }),
   writeTextFile: (path: string, contents: string) => invoke<void>("write_text_file", { path, contents }),
+  attachFile: (path: string, category: string) => invoke<StoredFile>("attach_file", { path, category }),
+  openAttachment: (storedPath: string) => invoke<void>("open_attachment", { storedPath }),
+  financePack: (dest: string, folderName: string, texts: { name: string; contents: string }[], files: { stored_path: string; export_name: string }[]) =>
+    invoke<{ path: string; missing: string[] }>("finance_pack", { dest, folderName, texts, files }),
 };
 
 export function errorMessage(e: unknown): string {
