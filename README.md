@@ -25,15 +25,41 @@ real data to back up; the full contacts and fans module is Phase 1.
 | Export | Every table to CSV and JSON plus attachments, so data can always leave the app. |
 | Installers | GitHub Actions builds a universal Mac `.dmg` and Windows `.msi`/`.exe`. |
 
-## Install a build
+## Build an installer on your own computer
+
+No GitHub Actions or paid services needed. Each installer is built on the system it is for.
+The scripts install anything missing (Rust, Node 22, and on Windows the Visual Studio C++ Build Tools).
+
+**Mac** (makes a universal `.dmg` for Apple Silicon and Intel):
+
+```bash
+git clone https://github.com/crsauer91/music-crm.git
+cd music-crm
+./scripts/build-mac.sh
+```
+
+**Windows** (makes an `.msi` and a setup `.exe`), in PowerShell:
+
+```powershell
+git clone https://github.com/crsauer91/music-crm.git
+cd music-crm
+powershell -ExecutionPolicy Bypass -File scripts\build-windows.ps1
+```
+
+Each script finishes by opening the folder that holds the installer.
+
+## Build installers on GitHub
 
 1. On GitHub open **Actions → Build installers → Run workflow** (or push a `v*` tag).
 2. Download `music-crm-mac` or `music-crm-windows` from the finished run.
-3. The builds are unsigned for now (free):
-   - **Mac:** open the `.dmg`, drag Music CRM to Applications, open it once, then
-     **System Settings → Privacy & Security → Open Anyway**.
-   - **Windows:** run the installer, and on the SmartScreen warning click
-     **More info → Run anyway**.
+
+## Installing an unsigned build
+
+The builds are unsigned for now (free):
+- **Mac:** open the `.dmg`, drag Music CRM to Applications, open it once, then
+  **System Settings → Privacy & Security → Open Anyway**.
+- **Windows:** run the installer, and on the SmartScreen warning click
+  **More info → Run anyway**.
 
 ## Develop
 
@@ -45,7 +71,7 @@ npm install
 npm run tauri dev       # run the app with hot reload
 npm test                # frontend tests
 cd src-tauri && cargo test   # backup, restore, retention, migration, export tests
-npm run tauri build     # build an installer for this machine
+npm run tauri build     # build for this machine (or use scripts/build-*)
 ```
 
 ## Project layout
