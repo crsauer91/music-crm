@@ -22,7 +22,22 @@ export interface BackupInfo {
   taken_at: string;
   kind: BackupKind;
   manifest: Manifest | null;
+  encrypted: boolean;
+  /** Encrypted with a passphrase this computer doesn't have; restoring asks for it. */
+  needs_passphrase: boolean;
 }
+
+export interface SecurityStatus {
+  lock_enabled: boolean;
+  locked: boolean;
+  idle_minutes: number;
+  retry_after_secs: number;
+  backup_encryption: boolean;
+  old_backup_keys: number;
+}
+
+/** Error text from Rust (backup::NEEDS_PASSPHRASE) when an encrypted backup's key is unknown. */
+export const NEEDS_PASSPHRASE = "This backup is encrypted. Enter its passphrase to open it.";
 
 export interface BackupStatus {
   backup_dir: string | null;
@@ -48,6 +63,14 @@ export const api = {
   exportAll: (dest: string) => invoke<string>("export_all", { dest }),
   openExport: (path: string) => invoke<void>("open_export", { path }),
   appVersion: () => invoke<string>("app_version"),
+  securityStatus: () => invoke<SecurityStatus>("security_status"),
+  lockApp: () => invoke<SecurityStatus>("lock_app"),
+  unlockApp: (password: string) => invoke<SecurityStatus>("unlock_app", { password }),
+  setAppLock: (currentPassword: string | null, newPassword: string | null, idleMinutes: number) =>
+    invoke<SecurityStatus>("set_app_lock", { currentPassword, newPassword, idleMinutes }),
+  setLockIdle: (idleMinutes: number) => invoke<SecurityStatus>("set_lock_idle", { idleMinutes }),
+  setBackupPassphrase: (passphrase: string | null) => invoke<SecurityStatus>("set_backup_passphrase", { passphrase }),
+  unlockBackup: (path: string, passphrase: string) => invoke<Manifest>("unlock_backup", { path, passphrase }),
   readTextFile: (path: string) => invoke<string>("read_text_file", { path }),
   writeTextFile: (path: string, contents: string) => invoke<void>("write_text_file", { path, contents }),
   attachFile: (path: string, category: string) => invoke<StoredFile>("attach_file", { path, category }),

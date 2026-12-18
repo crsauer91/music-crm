@@ -7,11 +7,20 @@ to a folder you choose (iCloud Drive, OneDrive, Google Drive or Dropbox work wel
 This started as a Salesforce design and was rescoped to a standalone desktop app.
 See the [rescoped project plan](https://claude.ai/artifact/LesWrpPwoaBNm1LHqT6EDA).
 
-**Status: version 0.6 (Phase 5, beta)** on top of releases, rights and merch (0.5), live (0.4),
+**Status: version 0.7 (app lock and encrypted backups)** on top of the beta prep in 0.6, releases, rights and merch (0.5), live (0.4),
 money (0.3), contacts and fans (0.2) and the Phase 0 foundation (database, backups, restore, export, installers).
 Next is the two-week beta with 2 to 3 artists ([docs/BETA.md](docs/BETA.md)), then v1.0.
 
 **New here?** Read the [user guide](docs/USER_GUIDE.md). It is also inside the app under **Help**.
+
+## What 0.7 adds: app lock and encrypted backups
+
+| Feature | How |
+| --- | --- |
+| App lock | Security page. Optional password (Argon2id hash in `config.json`, outside the database so a restore never changes it), asked at launch; auto-lock after 5, 15, 30 or 60 idle minutes; Lock button and Cmd/Ctrl+L. Enforced in Rust: while locked every data command is refused, while scheduled backups keep running. After 5 wrong passwords, waits of 30 seconds doubling to 15 minutes. |
+| Encrypted backups | Security page. Optional passphrase (at least 10 characters). Backups are zipped in the app's own tmp folder and only the encrypted file (AES-256-GCM in 1 MiB chunks, key from Argon2id with a random salt) reaches the backup folder. The manifest is encrypted separately so the list still shows record counts. Covers automatic, manual and every safety backup. |
+| Old backups still restore | Unencrypted backups list, verify and restore exactly as before. Changing the passphrase keeps the old key, so older encrypted backups still open on the same computer. On a new computer, Restore from file asks for the passphrase. |
+| Where the key lives | The derived key (not the passphrase) is kept in `config.json` in the app's data folder, next to the unencrypted live database, so it adds nothing for someone who can already read that folder. It is never written to a backup or the backup folder. Encrypting the live database itself (SQLCipher) is left for later; FileVault or BitLocker covers it. |
 
 ## What 0.6 adds: fan engagement, search, help and beta
 
@@ -167,6 +176,8 @@ src-tauri/
   migrations/            Numbered SQL migrations (source of truth for the schema)
   src/db.rs              Connection and migration runner
   src/backup.rs          Backup, retention, verify and restore
+  src/crypto.rs          Backup encryption (AES-256-GCM, Argon2id) and app lock password hashing
+  src/security.rs        App lock state and wrong-password delays
   src/export.rs          CSV / JSON export
   src/files.rs           Attachments (receipts) and the Finance Pack folder
   src/lib.rs             Tauri commands, startup, daily backup scheduler

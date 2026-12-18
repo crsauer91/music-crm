@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { api, type BackupStatus } from "./api";
+import { api, type BackupStatus, type SecurityStatus } from "./api";
 import { rescoreAll } from "./data/repo";
 import type { SegmentFilter } from "./lib/segments";
 import { StatusBar } from "./components/StatusBar";
@@ -11,6 +11,7 @@ import { SegmentsPage } from "./components/SegmentsPage";
 import { ImportPage } from "./components/ImportPage";
 import { DuplicatesPage } from "./components/DuplicatesPage";
 import { BackupsPage } from "./components/BackupsPage";
+import { SecurityPage } from "./components/SecurityPage";
 import { TransactionsPage } from "./components/money/TransactionsPage";
 import { StatementImportPage } from "./components/money/StatementImportPage";
 import { ReconcilePage } from "./components/money/ReconcilePage";
@@ -59,7 +60,8 @@ type Page =
   | "agreements"
   | "merch"
   | "merch-import"
-  | "backups";
+  | "backups"
+  | "security";
 
 // null starts a new sidebar group with that heading.
 const nav: ([Page, string] | [null, string])[] = [
@@ -88,6 +90,7 @@ const nav: ([Page, string] | [null, string])[] = [
   ["money-setup", "Money setup"],
   [null, "Data"],
   ["backups", "Backups & data"],
+  ["security", "Security"],
   ["help", "Help"],
 ];
 
@@ -111,6 +114,7 @@ const pageKeywords: Partial<Record<Page, string>> = {
   reconcile: "bank statement balance",
   "money-setup": "accounts categories rules",
   backups: "restore export update",
+  security: "password lock encryption passphrase",
   help: "guide manual report problem feedback",
 };
 
@@ -136,7 +140,13 @@ function initialPage(): Page {
 // Sub-pages that keep their parent highlighted in the sidebar.
 const parentOf: Partial<Record<Page, Page>> = { duplicates: "contacts", "statement-import": "transactions", "merch-import": "merch" };
 
-export default function App() {
+type AppProps = {
+  security: SecurityStatus | null;
+  onSecurityChanged: (s: SecurityStatus) => void;
+  onLock: () => void;
+};
+
+export default function App({ security, onSecurityChanged, onLock }: AppProps) {
   const [page, setPage] = useState<Page>(initialPage);
   const [searchOpen, setSearchOpen] = useState(false);
   // Record to open on pages that keep their own selection; navKey remounts the page.
@@ -297,6 +307,12 @@ export default function App() {
           <span>Search</span>
           <kbd>{/Mac/i.test(navigator.userAgent) ? "⌘K" : "Ctrl+K"}</kbd>
         </button>
+        {security?.lock_enabled && (
+          <button className="sidebar-search lock-button" onClick={onLock} title="Lock Music CRM">
+            <span>Lock</span>
+            <kbd>{/Mac/i.test(navigator.userAgent) ? "⌘L" : "Ctrl+L"}</kbd>
+          </button>
+        )}
         {nav.map(([p, text]) =>
           p === null ? (
             <div key={text} className="nav-group">
@@ -350,7 +366,8 @@ export default function App() {
         {page === "agreements" && <AgreementsPage focus={focusAgreement} onFocusUsed={clearAgreement} onOpenRelease={openRelease} />}
         {page === "merch" && <MerchPage focus={focusProduct} onFocusUsed={clearProduct} onImport={() => setPage("merch-import")} onOpenRelease={openRelease} />}
         {page === "merch-import" && <MerchImportPage onBack={() => setPage("merch")} />}
-        {page === "backups" && <BackupsPage status={status} onChanged={refresh} />}
+        {page === "backups" && <BackupsPage status={status} security={security} onChanged={refresh} onOpenSecurity={() => goTo("security")} />}
+        {page === "security" && security && <SecurityPage security={security} onChanged={onSecurityChanged} onLock={onLock} />}
       </main>
       {searchOpen && <SearchPalette pages={pageEntries} onClose={() => setSearchOpen(false)} onPick={pick} />}
       <StatusBar status={status} error={backupError} onClick={() => setPage("backups")} />

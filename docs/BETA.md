@@ -1,6 +1,6 @@
 # Music CRM beta
 
-Version 0.6 is the beta build. The plan is 2 to 3 artists (found through Billy O'Connell) using it
+Version 0.7 is the beta build. The plan is 2 to 3 artists (found through Billy O'Connell) using it
 for two weeks. The beta passes when nobody loses data.
 
 Part 1 is for Christopher, who runs the beta. Part 2 is the handout for testers.
@@ -40,7 +40,7 @@ Then follow `docs/RELEASING.md` to tag v1.0.
 
 ### Fixing something during the beta
 
-1. Fix it, bump the patch version (0.6.1, 0.6.2…) and rebuild.
+1. Fix it, bump the patch version (0.7.1, 0.7.2…) and rebuild.
 2. Testers install the new build over the old one. Their data stays where it is, and the app backs up before any database upgrade.
 3. Once the updater key is set up (`docs/RELEASING.md`), later builds can update themselves.
 

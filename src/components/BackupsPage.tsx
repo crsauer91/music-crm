@@ -2,8 +2,9 @@ import { useCallback, useEffect, useState } from "react";
 import { ask, message, open } from "@tauri-apps/plugin-dialog";
 import { check } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
-import { api, errorMessage, type BackupInfo, type BackupStatus, type Manifest } from "../api";
+import { api, errorMessage, NEEDS_PASSPHRASE, type BackupInfo, type BackupStatus, type Manifest, type SecurityStatus } from "../api";
 import { formatBytes } from "../lib/health";
+import { PassphraseDialog } from "./PassphraseDialog";
 
 const kindLabel: Record<string, string> = {
   auto: "Automatic",
@@ -14,8 +15,8 @@ const kindLabel: Record<string, string> = {
   "pre-import": "Before import",
 };
 
-function totalRecords(m: Manifest | null): string {
-  if (!m) return "unreadable";
+function totalRecords(m: Manifest | null, b?: BackupInfo): string {
+  if (!m) return b?.needs_passphrase ? "Encrypted, passphrase needed" : "unreadable";
   const { contacts = 0, organizations = 0, interactions = 0 } = m.record_counts;
   const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
   return [plural(contacts, "contact"), organizations && plural(organizations, "organization"), interactions && plural(interactions, "interaction")]
@@ -23,7 +24,10 @@ function totalRecords(m: Manifest | null): string {
     .join(", ");
 }
 
-export function BackupsPage({ status, onChanged }: { status: BackupStatus; onChanged: () => void }) {
+type Props = { status: BackupStatus; security: SecurityStatus | null; onChanged: () => void; onOpenSecurity: () => void };
+
+export function BackupsPage({ status, security, onChanged, onOpenSecurity }: Props) {
+  const [prompt, setPrompt] = useState<{ path: string; label: string } | null>(null);
   const [backups, setBackups] = useState<BackupInfo[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -70,7 +74,25 @@ export function BackupsPage({ status, onChanged }: { status: BackupStatus; onCha
   };
 
   async function restore(path: string, label: string) {
-    const manifest = await run("Checking backup…", () => api.verifyBackup(path));
+    // Encrypted with a passphrase this computer doesn't have: ask for it first.
+    setError(null);
+    setNotice(null);
+    let manifest: Manifest;
+    try {
+      setBusy("Checking backup…");
+      manifest = await api.verifyBackup(path);
+    } catch (e) {
+      if (errorMessage(e) === NEEDS_PASSPHRASE) setPrompt({ path, label });
+      else setError(errorMessage(e));
+      return;
+    } finally {
+      setBusy(null);
+    }
+    await confirmRestore(path, label, manifest);
+  }
+
+  async function confirmRestore(path: string, label: string, checked?: Manifest) {
+    const manifest = checked ?? (await run("Checking backup…", () => api.verifyBackup(path)));
     if (!manifest) return;
     const ok = await ask(
       `Restore the backup from ${label}?\n\nIt holds ${totalRecords(manifest)}. Your current data will be replaced, ` +
@@ -121,6 +143,20 @@ export function BackupsPage({ status, onChanged }: { status: BackupStatus; onCha
     <div className="page">
       <h1>Backups &amp; data</h1>
 
+      {prompt && (
+        <PassphraseDialog
+          label={prompt.label}
+          onCancel={() => setPrompt(null)}
+          onSubmit={async (passphrase) => {
+            await api.unlockBackup(prompt.path, passphrase);
+            const { path, label } = prompt;
+            setPrompt(null);
+            load();
+            await confirmRestore(path, label);
+          }}
+        />
+      )}
+
       <section className="card">
         <h2>Backup folder</h2>
         <p className="mono">{status.backup_dir ?? "Not set"}</p>
@@ -129,6 +165,16 @@ export function BackupsPage({ status, onChanged }: { status: BackupStatus; onCha
           Automatic backups run once a day while the app is open and when you quit. The last 7 daily, 4 weekly and 12
           monthly automatic backups are kept; manual and safety backups are kept until you delete them.
         </p>
+        {security && (
+          <p className={security.backup_encryption ? "muted" : "warning-box"}>
+            {security.backup_encryption
+              ? "New backups are encrypted with your backup passphrase."
+              : "Backups are not encrypted. They hold fans' personal details and your finances."}{" "}
+            <button className="link" onClick={onOpenSecurity}>
+              {security.backup_encryption ? "Encryption settings" : "Turn on encryption"}
+            </button>
+          </p>
+        )}
         <div className="row">
           <button className="primary" onClick={backupNow} disabled={!!busy || !status.backup_dir}>
             Back up now
@@ -167,11 +213,14 @@ export function BackupsPage({ status, onChanged }: { status: BackupStatus; onCha
                 return (
                   <tr key={b.file_name}>
                     <td>{when}</td>
-                    <td>{kindLabel[b.kind] ?? b.kind}</td>
-                    <td>{totalRecords(b.manifest)}</td>
+                    <td>
+                      {kindLabel[b.kind] ?? b.kind}
+                      {b.encrypted && <span className="badge" title="Encrypted with a passphrase">Encrypted</span>}
+                    </td>
+                    <td>{totalRecords(b.manifest, b)}</td>
                     <td>{formatBytes(b.size_bytes)}</td>
                     <td>
-                      <button onClick={() => restore(b.path, when)} disabled={!!busy || !b.manifest}>
+                      <button onClick={() => restore(b.path, when)} disabled={!!busy || (!b.manifest && !b.needs_passphrase)}>
                         Restore
                       </button>
                     </td>

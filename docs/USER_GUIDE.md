@@ -120,7 +120,26 @@ The app keeps 7 daily, 4 weekly and 12 monthly automatic backups. Backups you ta
 
 **Move to a new computer:** install Music CRM on the new computer, choose a backup folder, then use **Restore from file…** and pick the newest `.mcrmbak` file from your backup folder.
 
+**Encrypted backups:** if your backups are encrypted (see Security below), restoring on this computer works the same. On a new computer, **Restore from file…** asks for the backup passphrase. Backups made before you turned encryption on are not encrypted and restore without a passphrase.
+
 **Export everything:** **Export** saves every table as CSV and JSON plus all attachments to a folder you choose. Your data can always leave the app.
+
+## Security
+
+Open **Security** in the sidebar.
+
+**App lock** asks for a password whenever Music CRM opens. Choose **Lock when idle** to lock it again after 5, 15, 30 or 60 minutes without use. Lock it yourself any time with **Lock** at the bottom of the sidebar or Cmd+L (Ctrl+L on Windows). While it's locked nothing can be seen or changed, but automatic backups keep running. After five wrong passwords the app makes you wait before trying again.
+
+**Forgot your app password:** the app lock is a lock on the app, not encryption, so your data is safe. Quit Music CRM, open its data folder (`~/Library/Application Support/MusicCRM` on Mac, `%APPDATA%\MusicCRM` on Windows), open `config.json` in a text editor and replace the whole `app_lock` entry, from `"app_lock": {` to its closing `}`, with `"app_lock": null`. Save, open Music CRM, and set a new password under Security. Leave the rest of the file as it is: it also holds your backup folder and backup key.
+
+**Backup encryption** locks every backup with a passphrase before it is saved to your backup folder, which matters because backups hold fans' personal details and your finances and usually sit in a cloud folder. Turn it on under Security, enter a passphrase of at least 10 characters twice, and tick that you've saved it. An encrypted backup is taken straight away.
+
+- This computer remembers the key, so automatic backups and restores here need nothing from you.
+- You need the passphrase to restore on another computer. **There is no way to recover a lost passphrase.** Keep it in a password manager.
+- If you change the passphrase, older backups still open on this computer. On another computer, they need the passphrase they were made with.
+- Backups made before you turned encryption on stay unencrypted. Once you have a recent encrypted backup, you can delete the older ones from your backup folder.
+
+**Your computer:** the database on your computer is not encrypted by the app. Turn on FileVault (Mac) or BitLocker / Device Encryption (Windows) so a lost laptop doesn't expose your data.
 
 ## Privacy
 
@@ -150,6 +169,7 @@ If the app won't open after an update, your backups are still in your backup fol
 | Shortcut | What it does |
 | --- | --- |
 | Cmd+K or Ctrl+K | Search everything |
+| Cmd+L or Ctrl+L | Lock the app (when app lock is on) |
 | Up and Down arrows | Move through search results |
 | Enter | Open the selected result |
 | Esc | Close search |

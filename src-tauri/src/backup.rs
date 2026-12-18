@@ -7,7 +7,13 @@
 //!
 //! Files are written as `.partial` and renamed when complete, so cloud sync
 //! clients never upload a half-written backup.
+//!
+//! With backup encryption on, that zip is built in the app's tmp folder and
+//! only its encrypted form (see `crypto`) is written to the backup folder.
+//! Plain backups made before encryption was turned on still list, verify and
+//! restore as before.
 
+use crate::crypto::{self, BackupKey};
 use crate::db;
 use chrono::{Datelike, Local, NaiveDateTime};
 use rusqlite::{Connection, OpenFlags};
@@ -67,7 +73,13 @@ pub struct BackupInfo {
     pub taken_at: String,
     pub kind: String,
     pub manifest: Option<Manifest>,
+    pub encrypted: bool,
+    /// Encrypted with a key this app doesn't have (another computer, or a
+    /// passphrase from before a reinstall): restoring asks for the passphrase.
+    pub needs_passphrase: bool,
 }
+
+pub const NEEDS_PASSPHRASE: &str = "This backup is encrypted. Enter its passphrase to open it.";
 
 fn sha256_file(path: &Path) -> Result<String, String> {
     let mut reader = BufReader::new(File::open(path).map_err(|e| e.to_string())?);
@@ -107,6 +119,7 @@ pub fn create_backup(
     backup_dir: &Path,
     kind: &str,
     app_version: &str,
+    key: Option<&BackupKey>,
 ) -> Result<BackupInfo, String> {
     if !KINDS.contains(&kind) {
         return Err(format!("Unknown backup kind: {kind}"));
@@ -131,7 +144,8 @@ pub fn create_backup(
     let result = (|| {
         let db_sha256 = sha256_file(&snapshot)?;
         let (schema_version, record_counts) = {
-            let snap = Connection::open_with_flags(&snapshot, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(|e| e.to_string())?;
+            let snap =
+                Connection::open_with_flags(&snapshot, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(|e| e.to_string())?;
             (db::user_version(&snap)?, db::record_counts(&snap)?)
         };
 
@@ -159,16 +173,20 @@ pub fn create_backup(
 
         let final_path = backup_dir.join(&file_name);
         let partial = backup_dir.join(format!("{file_name}.partial"));
+        // Encrypted backups are zipped locally first; the backup folder only
+        // ever receives the encrypted file.
+        let zip_path = match key {
+            Some(_) => paths.tmp().join(format!("plain-{file_name}")),
+            None => partial.clone(),
+        };
         {
-            let file = File::create(&partial).map_err(|e| format!("Could not write to backup folder: {e}"))?;
+            let file = File::create(&zip_path).map_err(|e| format!("Could not write to backup folder: {e}"))?;
             let mut zip = zip::ZipWriter::new(io::BufWriter::new(file));
-            let opts = SimpleFileOptions::default()
-                .compression_method(zip::CompressionMethod::Deflated)
-                .large_file(true);
+            let opts =
+                SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated).large_file(true);
 
             zip.start_file(MANIFEST_ENTRY, opts).map_err(|e| e.to_string())?;
-            zip.write_all(serde_json::to_string_pretty(&manifest).unwrap().as_bytes())
-                .map_err(|e| e.to_string())?;
+            zip.write_all(serde_json::to_string_pretty(&manifest).unwrap().as_bytes()).map_err(|e| e.to_string())?;
 
             zip.start_file(DB_ENTRY, opts).map_err(|e| e.to_string())?;
             io::copy(&mut File::open(&snapshot).map_err(|e| e.to_string())?, &mut zip).map_err(|e| e.to_string())?;
@@ -182,6 +200,15 @@ pub fn create_backup(
             let mut inner = zip.finish().map_err(|e| e.to_string())?;
             inner.flush().map_err(|e| e.to_string())?;
             inner.get_ref().sync_all().map_err(|e| e.to_string())?;
+        }
+        if let Some(k) = key {
+            let manifest_json = serde_json::to_vec(&manifest).unwrap();
+            let r = crypto::encrypt_file(&zip_path, &partial, k, &manifest_json);
+            let _ = fs::remove_file(&zip_path);
+            if let Err(e) = r {
+                let _ = fs::remove_file(&partial);
+                return Err(e);
+            }
         }
         fs::rename(&partial, &final_path).map_err(|e| e.to_string())?;
         let size_bytes = fs::metadata(&final_path).map(|m| m.len()).unwrap_or(0);
@@ -206,6 +233,8 @@ pub fn create_backup(
             taken_at: at.format("%Y-%m-%dT%H:%M:%S").to_string(),
             kind: kind.to_string(),
             manifest: Some(manifest),
+            encrypted: key.is_some(),
+            needs_passphrase: false,
         })
     })();
     let _ = fs::remove_file(&snapshot);
@@ -217,7 +246,19 @@ fn open_zip(path: &Path) -> Result<zip::ZipArchive<BufReader<File>>, String> {
     zip::ZipArchive::new(BufReader::new(file)).map_err(|e| format!("Not a valid Music CRM backup: {e}"))
 }
 
-pub fn read_manifest(path: &Path) -> Result<Manifest, String> {
+/// Reads a backup's manifest. Encrypted backups need their key in `keys`,
+/// otherwise this fails with `NEEDS_PASSPHRASE`.
+pub fn read_manifest(path: &Path, keys: &[BackupKey]) -> Result<Manifest, String> {
+    if crypto::is_encrypted(path) {
+        let header = crypto::read_header(path)?;
+        let key = keys.iter().find(|k| k.params == header.kdf).ok_or(NEEDS_PASSPHRASE)?;
+        let json = crypto::decrypt_manifest(&header, key)?;
+        return serde_json::from_slice(&json).map_err(|e| format!("Backup manifest is unreadable: {e}"));
+    }
+    read_plain_manifest(path)
+}
+
+fn read_plain_manifest(path: &Path) -> Result<Manifest, String> {
     let mut zip = open_zip(path)?;
     let mut entry = zip.by_name(MANIFEST_ENTRY).map_err(|_| "Backup has no manifest".to_string())?;
     let mut s = String::new();
@@ -226,16 +267,22 @@ pub fn read_manifest(path: &Path) -> Result<Manifest, String> {
 }
 
 /// Lists backups in `backup_dir`, newest first.
-pub fn list_backups(backup_dir: &Path) -> Result<Vec<BackupInfo>, String> {
+pub fn list_backups(backup_dir: &Path, keys: &[BackupKey]) -> Result<Vec<BackupInfo>, String> {
     let mut out = vec![];
     let entries = fs::read_dir(backup_dir).map_err(|e| format!("Backup folder is not reachable: {e}"))?;
     for entry in entries.filter_map(Result::ok) {
         let name = entry.file_name().to_string_lossy().into_owned();
-        let Some((at, kind)) = parse_file_name(&name) else { continue };
+        let Some((at, kind)) = parse_file_name(&name) else {
+            continue;
+        };
         let path = entry.path();
+        let encrypted = crypto::is_encrypted(&path);
+        let manifest = read_manifest(&path, keys);
         out.push(BackupInfo {
             size_bytes: entry.metadata().map(|m| m.len()).unwrap_or(0),
-            manifest: read_manifest(&path).ok(),
+            encrypted,
+            needs_passphrase: matches!(&manifest, Err(e) if e == NEEDS_PASSPHRASE),
+            manifest: manifest.ok(),
             path: path.to_string_lossy().into_owned(),
             taken_at: at.format("%Y-%m-%dT%H:%M:%S").to_string(),
             kind,
@@ -314,8 +361,12 @@ pub fn prune(backup_dir: &Path) -> Result<Vec<String>, String> {
 
 /// Extracts and checks a backup into `paths.tmp()`. Returns the manifest and
 /// the paths of the extracted database and attachments folder.
-fn extract_and_verify(backup: &Path, paths: &Paths) -> Result<(Manifest, PathBuf, PathBuf), String> {
-    let manifest = read_manifest(backup)?;
+fn extract_and_verify(
+    backup: &Path,
+    paths: &Paths,
+    keys: &[BackupKey],
+) -> Result<(Manifest, PathBuf, PathBuf), String> {
+    let manifest = read_manifest(backup, keys)?;
     if manifest.format > FORMAT {
         return Err("This backup was made by a newer version of Music CRM. Please update the app first.".into());
     }
@@ -327,19 +378,45 @@ fn extract_and_verify(backup: &Path, paths: &Paths) -> Result<(Manifest, PathBuf
         ));
     }
     let tmp = paths.tmp();
+    fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
     let db_out = tmp.join("restore.db");
     let att_out = tmp.join("restore-attachments");
     let _ = fs::remove_file(&db_out);
     let _ = fs::remove_dir_all(&att_out);
     fs::create_dir_all(&att_out).map_err(|e| e.to_string())?;
 
-    let mut zip = open_zip(backup)?;
+    // Decrypt to a local plain zip first, then extract it like any backup.
+    let decrypted = tmp.join("restore.zip");
+    let _ = fs::remove_file(&decrypted);
+    let zip_path = if crypto::is_encrypted(backup) {
+        let header = crypto::read_header(backup)?;
+        let key = keys.iter().find(|k| k.params == header.kdf).ok_or(NEEDS_PASSPHRASE)?;
+        crypto::decrypt_file(backup, &decrypted, key)?;
+        // The inner zip carries the same manifest; it must agree with the header's.
+        if read_plain_manifest(&decrypted)? != manifest {
+            let _ = fs::remove_file(&decrypted);
+            return Err("Backup manifest does not match its contents; the file may be damaged".into());
+        }
+        decrypted.clone()
+    } else {
+        backup.to_path_buf()
+    };
+    let result = extract_zip(&zip_path, &db_out, &att_out);
+    let _ = fs::remove_file(&decrypted);
+    result?;
+    finish_verify(manifest, db_out, att_out)
+}
+
+fn extract_zip(zip_path: &Path, db_out: &Path, att_out: &Path) -> Result<(), String> {
+    let mut zip = open_zip(zip_path)?;
     for i in 0..zip.len() {
         let mut entry = zip.by_index(i).map_err(|e| e.to_string())?;
         // enclosed_name() rejects absolute paths and `..` (zip-slip).
-        let Some(rel) = entry.enclosed_name() else { continue };
+        let Some(rel) = entry.enclosed_name() else {
+            continue;
+        };
         let target = if rel == Path::new(DB_ENTRY) {
-            db_out.clone()
+            db_out.to_path_buf()
         } else if let Ok(sub) = rel.strip_prefix("attachments") {
             if entry.is_dir() || sub.as_os_str().is_empty() {
                 continue;
@@ -354,7 +431,14 @@ fn extract_and_verify(backup: &Path, paths: &Paths) -> Result<(Manifest, PathBuf
         let mut out = File::create(&target).map_err(|e| e.to_string())?;
         io::copy(&mut entry, &mut out).map_err(|e| e.to_string())?;
     }
+    Ok(())
+}
 
+fn finish_verify(
+    manifest: Manifest,
+    db_out: PathBuf,
+    att_out: PathBuf,
+) -> Result<(Manifest, PathBuf, PathBuf), String> {
     if !db_out.exists() {
         return Err("Backup does not contain a database".into());
     }
@@ -371,8 +455,8 @@ fn extract_and_verify(backup: &Path, paths: &Paths) -> Result<(Manifest, PathBuf
 }
 
 /// Checks a backup without changing anything.
-pub fn verify(backup: &Path, paths: &Paths) -> Result<Manifest, String> {
-    let (m, db_out, att_out) = extract_and_verify(backup, paths)?;
+pub fn verify(backup: &Path, paths: &Paths, keys: &[BackupKey]) -> Result<Manifest, String> {
+    let (m, db_out, att_out) = extract_and_verify(backup, paths, keys)?;
     let _ = fs::remove_file(db_out);
     let _ = fs::remove_dir_all(att_out);
     Ok(m)
@@ -389,11 +473,13 @@ pub fn restore(
     backup: &Path,
     backup_dir: Option<&Path>,
     app_version: &str,
+    keys: &[BackupKey],
+    new_backup_key: Option<&BackupKey>,
 ) -> Result<Manifest, String> {
-    let (manifest, db_in, att_in) = extract_and_verify(backup, paths)?;
+    let (manifest, db_in, att_in) = extract_and_verify(backup, paths, keys)?;
 
     if let (Some(conn), Some(dir)) = (conn_slot.as_ref(), backup_dir) {
-        create_backup(conn, paths, dir, "pre-restore", app_version)
+        create_backup(conn, paths, dir, "pre-restore", app_version, new_backup_key)
             .map_err(|e| format!("Safety backup before restore failed, nothing was changed: {e}"))?;
     }
 
@@ -483,7 +569,7 @@ mod tests {
         fs::create_dir_all(paths.attachments.join("ab")).unwrap();
         fs::write(paths.attachments.join("ab/rider.pdf"), b"rider").unwrap();
 
-        let info = create_backup(&conn, &paths, &backups, "manual", "0.1.0").unwrap();
+        let info = create_backup(&conn, &paths, &backups, "manual", "0.1.0", None).unwrap();
         let m = info.manifest.unwrap();
         assert_eq!(m.record_counts["contacts"], 1);
         assert_eq!(m.attachment_count, 1);
@@ -493,13 +579,13 @@ mod tests {
         fs::remove_dir_all(&paths.attachments).unwrap();
 
         let mut slot = Some(conn);
-        restore(&mut slot, &paths, Path::new(&info.path), Some(&backups), "0.1.0").unwrap();
+        restore(&mut slot, &paths, Path::new(&info.path), Some(&backups), "0.1.0", &[], None).unwrap();
         let conn = slot.unwrap();
         assert_eq!(count(&conn), 1);
         assert_eq!(fs::read(paths.attachments.join("ab/rider.pdf")).unwrap(), b"rider");
 
         // A pre-restore safety backup holding both contacts was made.
-        let list = list_backups(&backups).unwrap();
+        let list = list_backups(&backups, &[]).unwrap();
         let safety = list.iter().find(|b| b.kind == "pre-restore").expect("safety backup");
         assert_eq!(safety.manifest.as_ref().unwrap().record_counts["contacts"], 2);
     }
@@ -508,10 +594,10 @@ mod tests {
     fn damaged_backup_is_rejected_and_data_untouched() {
         let (_dir, paths, conn, backups) = setup();
         conn.execute("INSERT INTO contacts (id, name) VALUES ('1', 'Ada')", []).unwrap();
-        let info = create_backup(&conn, &paths, &backups, "manual", "0.1.0").unwrap();
+        let info = create_backup(&conn, &paths, &backups, "manual", "0.1.0", None).unwrap();
 
         // Rewrite the backup with a tampered manifest checksum.
-        let mut m = read_manifest(Path::new(&info.path)).unwrap();
+        let mut m = read_manifest(Path::new(&info.path), &[]).unwrap();
         m.db_sha256 = "0".repeat(64);
         let bad = backups.join(file_name_for("manual", Local::now().naive_local() + chrono::Duration::days(1)));
         {
@@ -526,7 +612,7 @@ mod tests {
         }
         conn.execute("INSERT INTO contacts (id, name) VALUES ('2', 'Bo')", []).unwrap();
         let mut slot = Some(conn);
-        let err = restore(&mut slot, &paths, &bad, Some(&backups), "0.1.0").unwrap_err();
+        let err = restore(&mut slot, &paths, &bad, Some(&backups), "0.1.0", &[], None).unwrap_err();
         assert!(err.contains("checksum"), "{err}");
         assert_eq!(count(slot.as_ref().unwrap()), 2);
     }
@@ -559,8 +645,100 @@ mod tests {
         fs::create_dir_all(&backups).unwrap();
         let now = Local::now().naive_local();
         assert!(is_due(&backups, now));
-        create_backup(&conn, &paths, &backups, "auto", "0.1.0").unwrap();
+        create_backup(&conn, &paths, &backups, "auto", "0.1.0", None).unwrap();
         assert!(!is_due(&backups, now + chrono::Duration::hours(1)));
         assert!(is_due(&backups, now + chrono::Duration::hours(25)));
+    }
+
+    fn test_key(p: &str) -> BackupKey {
+        BackupKey::derive(p, crypto::test_params()).unwrap()
+    }
+
+    #[test]
+    fn encrypted_backup_round_trip() {
+        let (_dir, paths, conn, backups) = setup();
+        conn.execute("INSERT INTO contacts (id, name) VALUES ('1', 'Ada Lovelace')", []).unwrap();
+        fs::create_dir_all(paths.attachments.join("ab")).unwrap();
+        fs::write(paths.attachments.join("ab/rider.pdf"), b"secret rider").unwrap();
+        let key = test_key("correct horse battery");
+
+        let info = create_backup(&conn, &paths, &backups, "manual", "0.7.0", Some(&key)).unwrap();
+        assert!(info.encrypted);
+        let raw = fs::read(&info.path).unwrap();
+        assert!(raw.starts_with(crypto::MAGIC));
+        assert!(!raw.windows(12).any(|w| w == b"Ada Lovelace"), "contact name visible in backup");
+        assert!(!raw.windows(12).any(|w| w == b"secret rider"), "attachment visible in backup");
+        // No plain zip left behind in the backup folder or tmp.
+        assert_eq!(fs::read_dir(&backups).unwrap().count(), 1);
+        assert!(fs::read_dir(paths.data_dir.join("tmp")).unwrap().all(|e| !e
+            .unwrap()
+            .file_name()
+            .to_string_lossy()
+            .starts_with("plain-")));
+
+        // Listing without the key: shows it, asks for a passphrase.
+        let listed = &list_backups(&backups, &[]).unwrap()[0];
+        assert!(listed.encrypted && listed.needs_passphrase && listed.manifest.is_none());
+        // With the key: manifest readable.
+        let listed = &list_backups(&backups, std::slice::from_ref(&key)).unwrap()[0];
+        assert!(!listed.needs_passphrase);
+        assert_eq!(listed.manifest.as_ref().unwrap().record_counts["contacts"], 1);
+
+        assert_eq!(verify(Path::new(&info.path), &paths, &[]).unwrap_err(), NEEDS_PASSPHRASE);
+        verify(Path::new(&info.path), &paths, std::slice::from_ref(&key)).unwrap();
+
+        conn.execute("INSERT INTO contacts (id, name) VALUES ('2', 'Bo')", []).unwrap();
+        fs::remove_dir_all(&paths.attachments).unwrap();
+        let mut slot = Some(conn);
+        // Without the key nothing changes.
+        assert!(restore(&mut slot, &paths, Path::new(&info.path), Some(&backups), "0.7.0", &[], Some(&key)).is_err());
+        assert_eq!(count(slot.as_ref().unwrap()), 2);
+
+        restore(
+            &mut slot,
+            &paths,
+            Path::new(&info.path),
+            Some(&backups),
+            "0.7.0",
+            std::slice::from_ref(&key),
+            Some(&key),
+        )
+        .unwrap();
+        assert_eq!(count(slot.as_ref().unwrap()), 1);
+        assert_eq!(fs::read(paths.attachments.join("ab/rider.pdf")).unwrap(), b"secret rider");
+        // The safety backup was encrypted too.
+        let list = list_backups(&backups, &[key]).unwrap();
+        let safety = list.iter().find(|b| b.kind == "pre-restore").unwrap();
+        assert!(safety.encrypted);
+        assert_eq!(safety.manifest.as_ref().unwrap().record_counts["contacts"], 2);
+    }
+
+    #[test]
+    fn plain_backups_still_restore_with_encryption_on() {
+        let (_dir, paths, conn, backups) = setup();
+        conn.execute("INSERT INTO contacts (id, name) VALUES ('1', 'Ada')", []).unwrap();
+        let old = create_backup(&conn, &paths, &backups, "manual", "0.6.0", None).unwrap();
+        assert!(!old.encrypted);
+
+        let key = test_key("correct horse battery");
+        conn.execute("INSERT INTO contacts (id, name) VALUES ('2', 'Bo')", []).unwrap();
+        let list = list_backups(&backups, std::slice::from_ref(&key)).unwrap();
+        let listed = list.iter().find(|b| b.file_name == old.file_name).unwrap();
+        assert!(!listed.encrypted && !listed.needs_passphrase && listed.manifest.is_some());
+
+        let mut slot = Some(conn);
+        restore(
+            &mut slot,
+            &paths,
+            Path::new(&old.path),
+            Some(&backups),
+            "0.7.0",
+            std::slice::from_ref(&key),
+            Some(&key),
+        )
+        .unwrap();
+        assert_eq!(count(slot.as_ref().unwrap()), 1);
+        let list = list_backups(&backups, &[key]).unwrap();
+        assert!(list.iter().find(|b| b.kind == "pre-restore").unwrap().encrypted);
     }
 }
