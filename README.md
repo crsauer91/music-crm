@@ -7,9 +7,22 @@ to a folder you choose (iCloud Drive, OneDrive, Google Drive or Dropbox work wel
 This started as a Salesforce design and was rescoped to a standalone desktop app.
 See the [rescoped project plan](https://claude.ai/artifact/LesWrpPwoaBNm1LHqT6EDA).
 
-**Status: version 0.5 (Phase 4, releases, rights and merch)** on top of live (0.4), money (0.3),
-contacts and fans (0.2) and the Phase 0 foundation (database, backups, restore, export, installers).
-Next is Phase 5: Fan Engagement dashboard, polish, user guide and beta.
+**Status: version 0.6 (Phase 5, beta)** on top of releases, rights and merch (0.5), live (0.4),
+money (0.3), contacts and fans (0.2) and the Phase 0 foundation (database, backups, restore, export, installers).
+Next is the two-week beta with 2 to 3 artists ([docs/BETA.md](docs/BETA.md)), then v1.0.
+
+**New here?** Read the [user guide](docs/USER_GUIDE.md). It is also inside the app under **Help**.
+
+## What 0.6 adds: fan engagement, search, help and beta
+
+| Feature | How |
+| --- | --- |
+| Fan Engagement dashboard | Under People. Fans, how many you can reach by email (email, consent, no opt-out), active in 90 days and average score; fans by engagement band; consent and email coverage; new fans and interactions over 12 months; top fans; fans drifting away (last heard from 4 to 12 months ago); upcoming held and confirmed shows with how many fans live in that city, can be emailed, are superfans or have been to a show; fans by city; channels and import sources. Superfans, drifting fans, a city and a show's invite list each save as a segment in one click, ready for the Mailchimp export. |
+| Search everything | Cmd+K (Mac) or Ctrl+K (Windows), or Search at the top of the sidebar. Finds contacts (also by email and phone), organizations, gigs, tours, releases, tracks (also by ISRC), agreements, merch (also by SKU), pages and help topics. Ignores accents and case; arrow keys and Enter to open. |
+| Remembers your place | The app opens on the page you had open last. |
+| Help | The user guide inside the app, with a contents list and search. The same text is in [docs/USER_GUIDE.md](docs/USER_GUIDE.md). |
+| Report a problem | On Help. Copies a plain-text report (app and database version, system, record counts, backup health, recent errors with emails, user folders and quoted values removed) to paste into an email. No names, emails, amounts or notes. Errors are kept in memory only. |
+| Beta kit | [docs/BETA.md](docs/BETA.md): a pre-release checklist, how to run the two-week beta, and a tester handout with install steps for the unsigned Mac and Windows builds. |
 
 ## What 0.5 adds: releases, rights and merch
 
@@ -159,6 +172,8 @@ src-tauri/
   src/lib.rs             Tauri commands, startup, daily backup scheduler
 .github/workflows/       CI tests and installer builds
 docs/RELEASING.md        Releases, updater key and code signing
+docs/USER_GUIDE.md       User guide (also shown in the app under Help)
+docs/BETA.md             Beta checklist and tester handout
 ```
 
 ## Adding a table

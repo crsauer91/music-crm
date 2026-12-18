@@ -28,11 +28,17 @@ import { ReleasesPage } from "./components/catalog/ReleasesPage";
 import { AgreementsPage, type AgreementDefaults } from "./components/catalog/AgreementsPage";
 import { MerchPage } from "./components/catalog/MerchPage";
 import { MerchImportPage } from "./components/catalog/MerchImportPage";
+import { FanEngagementPage } from "./components/FanEngagementPage";
+import { HelpPage } from "./components/HelpPage";
+import { SearchPalette, type PageEntry } from "./components/SearchPalette";
+import type { SearchItem } from "./lib/search";
 import { startReminders } from "./reminders";
 import type { Task } from "./db/schema";
 
 type Page =
   | "contacts"
+  | "fan-engagement"
+  | "help"
   | "duplicates"
   | "organizations"
   | "segments"
@@ -59,6 +65,7 @@ type Page =
 const nav: ([Page, string] | [null, string])[] = [
   [null, "People"],
   ["contacts", "Contacts"],
+  ["fan-engagement", "Fan Engagement"],
   ["organizations", "Organizations"],
   ["segments", "Segments"],
   ["import", "Import contacts"],
@@ -81,13 +88,61 @@ const nav: ([Page, string] | [null, string])[] = [
   ["money-setup", "Money setup"],
   [null, "Data"],
   ["backups", "Backups & data"],
+  ["help", "Help"],
 ];
+
+// Extra words that find a page in search.
+const pageKeywords: Partial<Record<Page, string>> = {
+  contacts: "people fans follow-ups",
+  "fan-engagement": "dashboard superfans cities consent",
+  segments: "mailchimp email list export",
+  import: "csv salesforce mailchimp bandcamp shopify eventbrite",
+  gigs: "shows booking board deals settlement",
+  calendar: "ics schedule",
+  tasks: "reminders to-do",
+  "tour-performance": "dashboard attendance",
+  releases: "tracks splits isrc upc split sheet",
+  agreements: "contracts licenses renewals sync",
+  merch: "products inventory stock",
+  transactions: "income expenses bank receipts",
+  "statement-import": "csv bank stripe paypal distrokid",
+  revenue: "dashboard finance pack accountant",
+  royalties: "pro soundexchange publisher",
+  reconcile: "bank statement balance",
+  "money-setup": "accounts categories rules",
+  backups: "restore export update",
+  help: "guide manual report problem feedback",
+};
+
+const pageEntries: PageEntry[] = [
+  ...nav.filter((n): n is [Page, string] => n[0] !== null).map(([id, title]) => ({ id, title, keywords: pageKeywords[id] })),
+  { id: "statement-import", title: "Import statement", keywords: pageKeywords["statement-import"] },
+  { id: "merch-import", title: "Import merch sales", keywords: "shopify bandcamp" },
+  { id: "duplicates", title: "Find duplicates", keywords: "merge" },
+];
+
+const LAST_PAGE = "musiccrm.lastPage";
+const allPages = new Set<string>([...pageEntries.map((p) => p.id), "contacts"]);
+function initialPage(): Page {
+  try {
+    const p = localStorage.getItem(LAST_PAGE);
+    if (p && allPages.has(p)) return p as Page;
+  } catch {
+    // Storage unavailable; use the default.
+  }
+  return "contacts";
+}
 
 // Sub-pages that keep their parent highlighted in the sidebar.
 const parentOf: Partial<Record<Page, Page>> = { duplicates: "contacts", "statement-import": "transactions", "merch-import": "merch" };
 
 export default function App() {
-  const [page, setPage] = useState<Page>("contacts");
+  const [page, setPage] = useState<Page>(initialPage);
+  const [searchOpen, setSearchOpen] = useState(false);
+  // Record to open on pages that keep their own selection; navKey remounts the page.
+  const [openOnPage, setOpenOnPage] = useState<string | null>(null);
+  const [helpSection, setHelpSection] = useState<string | null>(null);
+  const [navKey, setNavKey] = useState(0);
   const [status, setStatus] = useState<BackupStatus | null>(null);
   const [backupError, setBackupError] = useState<string | null>(null);
   const [segmentDraft, setSegmentDraft] = useState<SegmentFilter | null>(null);
@@ -128,6 +183,25 @@ export default function App() {
     };
   }, [refresh]);
 
+  useEffect(() => {
+    try {
+      localStorage.setItem(LAST_PAGE, page);
+    } catch {
+      // Ignore: remembering the page is a convenience.
+    }
+  }, [page]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setSearchOpen((o) => !o);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   const clearDraft = useCallback(() => setSegmentDraft(null), []);
   const clearFocus = useCallback(() => setFocusGig(null), []);
   const openGig = useCallback((id: string) => {
@@ -149,6 +223,47 @@ export default function App() {
   const clearRelease = useCallback(() => setFocusRelease(null), []);
   const clearAgreement = useCallback(() => setFocusAgreement(null), []);
   const clearProduct = useCallback(() => setFocusProduct(null), []);
+
+  const goTo = (p: Page, openId: string | null = null, section: string | null = null) => {
+    setOpenOnPage(openId);
+    setHelpSection(section);
+    setNavKey((k) => k + 1);
+    setPage(p);
+  };
+
+  const pick = (item: SearchItem) => {
+    setSearchOpen(false);
+    switch (item.kind) {
+      case "page":
+        goTo(item.id as Page);
+        break;
+      case "contact":
+        goTo("contacts", item.id);
+        break;
+      case "organization":
+        goTo("organizations", item.id);
+        break;
+      case "tour":
+        goTo("tours", item.id);
+        break;
+      case "gig":
+        openGig(item.id);
+        break;
+      case "release":
+      case "track":
+        openRelease(item.id);
+        break;
+      case "agreement":
+        openAgreement(item.id);
+        break;
+      case "product":
+        openProduct(item.id);
+        break;
+      case "guide":
+        goTo("help", null, item.id);
+        break;
+    }
+  };
 
   if (!status) return <div className="loading">Loading…</div>;
 
@@ -178,21 +293,26 @@ export default function App() {
       )}
       <nav className="sidebar">
         <div className="brand">Music CRM</div>
+        <button className="sidebar-search" onClick={() => setSearchOpen(true)} title="Search everything">
+          <span>Search</span>
+          <kbd>{/Mac/i.test(navigator.userAgent) ? "⌘K" : "Ctrl+K"}</kbd>
+        </button>
         {nav.map(([p, text]) =>
           p === null ? (
             <div key={text} className="nav-group">
               {text}
             </div>
           ) : (
-            <button key={p} className={page === p || parentOf[page] === p ? "active" : ""} onClick={() => setPage(p)}>
+            <button key={p} className={page === p || parentOf[page] === p ? "active" : ""} onClick={() => goTo(p)}>
               {text}
             </button>
           ),
         )}
       </nav>
-      <main className="content" key={dataVersion}>
+      <main className="content" key={`${dataVersion}-${navKey}`}>
         {page === "contacts" && (
           <ContactsPage
+            initialOpen={openOnPage}
             onFindDuplicates={() => setPage("duplicates")}
             onSaveSegment={(f) => {
               setSegmentDraft(f);
@@ -200,8 +320,18 @@ export default function App() {
             }}
           />
         )}
+        {page === "fan-engagement" && (
+          <FanEngagementPage
+            onOpenGig={openGig}
+            onSaveSegment={(f) => {
+              setSegmentDraft(f);
+              setPage("segments");
+            }}
+          />
+        )}
+        {page === "help" && <HelpPage status={status} section={helpSection} />}
         {page === "duplicates" && <DuplicatesPage onBack={() => setPage("contacts")} />}
-        {page === "organizations" && <OrganizationsPage />}
+        {page === "organizations" && <OrganizationsPage initialOpen={openOnPage} />}
         {page === "segments" && <SegmentsPage draft={segmentDraft} onDraftUsed={clearDraft} />}
         {page === "import" && <ImportPage />}
         {page === "transactions" && <TransactionsPage onImport={() => setPage("statement-import")} />}
@@ -213,7 +343,7 @@ export default function App() {
         {page === "gigs" && <GigsPage focus={focusGig} onFocusUsed={clearFocus} />}
         {page === "calendar" && <CalendarPage onOpenRelease={openRelease} onOpenAgreement={openAgreement} />}
         {page === "tasks" && <TasksPage />}
-        {page === "tours" && <ToursPage />}
+        {page === "tours" && <ToursPage initialOpen={openOnPage} />}
         {page === "venues" && <VenuesPage />}
         {page === "tour-performance" && <TourPerformancePage />}
         {page === "releases" && <ReleasesPage focus={focusRelease} onFocusUsed={clearRelease} onOpenAgreement={openAgreement} onOpenProduct={openProduct} />}
@@ -222,6 +352,7 @@ export default function App() {
         {page === "merch-import" && <MerchImportPage onBack={() => setPage("merch")} />}
         {page === "backups" && <BackupsPage status={status} onChanged={refresh} />}
       </main>
+      {searchOpen && <SearchPalette pages={pageEntries} onClose={() => setSearchOpen(false)} onPick={pick} />}
       <StatusBar status={status} error={backupError} onClick={() => setPage("backups")} />
     </div>
   );

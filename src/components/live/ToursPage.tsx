@@ -11,9 +11,9 @@ import { ConflictBadge, StatusPill, exportTourSheet, gigCapacity, gigLabel, useL
 import { GigDrawer, TourSheetSection } from "./GigDrawer";
 import { TaskList } from "./TaskList";
 
-export function ToursPage() {
+export function ToursPage({ initialOpen }: { initialOpen?: string | null } = {}) {
   const refs = useLiveRefs();
-  const [open, setOpen] = useState<string | "new" | null>(null);
+  const [open, setOpen] = useState<string | "new" | null>(initialOpen ?? null);
   const [gigOpen, setGigOpen] = useState<string | "new" | null>(null);
 
   const stats = useMemo(() => {

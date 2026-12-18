@@ -142,6 +142,13 @@ export async function addInteraction(values: Pick<Interaction, "contactId" | "oc
   await rescore(values.contactId);
 }
 
+/** Every interaction (date, channel, person), for the Fan Engagement dashboard. */
+export const listAllInteractions = () =>
+  db
+    .select({ contactId: interactions.contactId, occurredAt: interactions.occurredAt, channel: interactions.channel })
+    .from(interactions)
+    .where(isNull(interactions.deletedAt));
+
 export async function setFollowUpDone(id: string, done: boolean) {
   await db.update(interactions).set({ followUpDone: done, updatedAt: nowIso() }).where(eq(interactions.id, id));
 }
