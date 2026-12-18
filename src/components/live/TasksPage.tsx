@@ -6,12 +6,19 @@ import { today } from "../common";
 import { gigLabel, useLiveRefs } from "./common";
 import { TaskList } from "./TaskList";
 import { notificationState } from "../../reminders";
+import { listAgreements, listReleases } from "../../data/catalogRepo";
 
 export function TasksPage() {
   const refs = useLiveRefs();
   const [tasks, setTasks] = useState<Task[]>([]);
   const [showDone, setShowDone] = useState(false);
   const [notif, setNotif] = useState<string | null>(null);
+  const [names, setNames] = useState<Map<string, string>>(new Map());
+  useEffect(() => {
+    Promise.all([listReleases(), listAgreements()])
+      .then(([rs, as]) => setNames(new Map([...rs.map((r) => [r.id, r.title] as const), ...as.map((a) => [a.id, a.title] as const)])))
+      .catch(() => {});
+  }, []);
   const load = useCallback(() => live.listTasks().then(setTasks), []);
   useEffect(() => {
     load();
@@ -33,11 +40,14 @@ export function TasksPage() {
           return refs.contacts.find((x) => x.id === t.linkId)?.name ?? null;
         case "organization":
           return refs.organizations.find((x) => x.id === t.linkId)?.name ?? null;
+        case "release":
+        case "agreement":
+          return names.get(t.linkId) ?? null;
         default:
           return null;
       }
     };
-  }, [refs]);
+  }, [refs, names]);
 
   const now = today();
   const week = addDays(now, 7);

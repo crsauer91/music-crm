@@ -13,6 +13,7 @@ pub const MIGRATIONS: &[(i64, &str, &str)] = &[
     (2, "contacts_and_fans", include_str!("../migrations/0002_contacts_and_fans.sql")),
     (3, "money", include_str!("../migrations/0003_money.sql")),
     (4, "live", include_str!("../migrations/0004_live.sql")),
+    (5, "releases_rights_merch", include_str!("../migrations/0005_releases_rights_merch.sql")),
 ];
 
 pub fn latest_version() -> i64 {
@@ -246,5 +247,69 @@ mod tests {
         conn.execute("DELETE FROM tours WHERE id = 'tr'", []).unwrap();
         let tour: Option<String> = conn.query_row("SELECT tour_id FROM gigs WHERE id = 'g'", [], |r| r.get(0)).unwrap();
         assert_eq!(tour, None);
+    }
+    #[test]
+    fn phase4_releases_rights_merch_link_money_and_keep_tasks() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = open(&dir.path().join("t.db")).unwrap();
+        // Upgrade path: a 0.4 database with a gig task gains the Phase 4 tables
+        // and keeps its tasks through the tasks table rebuild.
+        let tx = conn.transaction().unwrap();
+        for m in &MIGRATIONS[..4] {
+            tx.execute_batch(m.2).unwrap();
+        }
+        tx.pragma_update(None, "user_version", 4).unwrap();
+        tx.commit().unwrap();
+        conn.execute("INSERT INTO gigs (id, play_on) VALUES ('g', '2027-01-10')", []).unwrap();
+        conn.execute(
+            "INSERT INTO tasks (id, title, due_on, link_type, link_id, auto_key) VALUES ('k1', 'Advance', '2026-12-20', 'gig', 'g', 'gig:g:advance')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO transactions (id, occurred_on, direction, amount_cents, description) VALUES ('t1', '2027-02-01', 'in', 1500, 'Shirt')",
+            [],
+        )
+        .unwrap();
+        assert_eq!(migrate(&mut conn).unwrap(), latest_version());
+        for t in ["releases", "tracks", "agreements", "splits", "products", "stock_locations", "inventory_moves", "merch_imports"] {
+            assert!(table_names(&conn).unwrap().contains(&t.to_string()), "missing {t}");
+        }
+        let kept: String = conn.query_row("SELECT auto_key FROM tasks WHERE id = 'k1'", [], |r| r.get(0)).unwrap();
+        assert_eq!(kept, "gig:g:advance");
+        // Template tasks are still never added twice, and tasks can link to releases.
+        assert!(conn.execute("INSERT INTO tasks (id, title, auto_key) VALUES ('k2', 'Advance', 'gig:g:advance')", []).is_err());
+        conn.execute("INSERT INTO releases (id, title, type, release_on) VALUES ('r', 'Night Drive', 'ep', '2027-03-05')", []).unwrap();
+        conn.execute("INSERT INTO tasks (id, title, link_type, link_id) VALUES ('k3', 'Pitch to playlists', 'release', 'r')", []).unwrap();
+        assert!(conn.execute("INSERT INTO tasks (id, title, link_type) VALUES ('k4', 'x', 'nope')", []).is_err());
+        let audited: i64 = conn.query_row("SELECT COUNT(*) FROM audit_log WHERE table_name = 'tasks' AND record_id = 'k3'", [], |r| r.get(0)).unwrap();
+        assert_eq!(audited, 1);
+        // Tracks, splits and the one-ISRC-per-track rule.
+        conn.execute("INSERT INTO tracks (id, release_id, track_no, title, isrc) VALUES ('tr1', 'r', 1, 'Night Drive', 'USABC2700001')", []).unwrap();
+        assert!(conn.execute("INSERT INTO tracks (id, title, isrc) VALUES ('tr2', 'Copy', 'USABC2700001')", []).is_err());
+        conn.execute("INSERT INTO splits (id, track_id, party_name, role, percentage) VALUES ('s1', 'tr1', 'Chris', 'writer', 50)", []).unwrap();
+        assert!(conn.execute("INSERT INTO splits (id, party_name, percentage) VALUES ('s2', 'Nobody', 50)", []).is_err());
+        assert!(conn.execute("INSERT INTO splits (id, track_id, party_name, percentage) VALUES ('s3', 'tr1', 'Too much', 150)", []).is_err());
+        // Agreements link to royalty expectations and money.
+        conn.execute("INSERT INTO agreements (id, title, type, release_id, renewal_on) VALUES ('a', 'Sync for ad', 'sync', 'r', '2027-06-01')", []).unwrap();
+        conn.execute("INSERT INTO royalty_expectations (id, payer_name, period_label, agreement_id) VALUES ('re', 'Ad agency', '2027', 'a')", []).unwrap();
+        // Merch: seeded locations, SKU unique, stock moves, product link on money.
+        let locs: i64 = conn.query_row("SELECT COUNT(*) FROM stock_locations", [], |r| r.get(0)).unwrap();
+        assert_eq!(locs, 2);
+        conn.execute("INSERT INTO products (id, name, sku, price_cents) VALUES ('p', 'Tour shirt', 'TS-M', 2500)", []).unwrap();
+        assert!(conn.execute("INSERT INTO products (id, name, sku) VALUES ('p2', 'Dup', 'ts-m')", []).is_err());
+        conn.execute("INSERT INTO inventory_moves (id, product_id, location_id, occurred_on, quantity, reason) VALUES ('m1', 'p', 'loc_home', '2027-01-01', 24, 'restock')", []).unwrap();
+        assert!(conn
+            .execute("INSERT INTO inventory_moves (id, product_id, location_id, occurred_on, quantity, reason) VALUES ('m2', 'p', 'loc_home', '2027-01-01', 0, 'sale')", [])
+            .is_err());
+        conn.execute("UPDATE transactions SET link_type = 'product', link_id = 'p' WHERE id = 't1'", []).unwrap();
+        let after: String = conn
+            .query_row("SELECT after FROM audit_log WHERE table_name = 'transactions' ORDER BY id DESC LIMIT 1", [], |r| r.get(0))
+            .unwrap();
+        assert!(after.contains("\"link_type\":\"product\""), "{after}");
+        // Deleting a track removes its splits.
+        conn.execute("DELETE FROM tracks WHERE id = 'tr1'", []).unwrap();
+        let n: i64 = conn.query_row("SELECT COUNT(*) FROM splits", [], |r| r.get(0)).unwrap();
+        assert_eq!(n, 0);
     }
 }

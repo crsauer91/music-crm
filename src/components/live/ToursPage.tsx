@@ -275,7 +275,7 @@ function TourDrawer({
               </li>
             </ul>
             {perf.otherCurrency > 0 && <p className="muted small">{perf.otherCurrency} shows in other currencies are not in these totals.</p>}
-            <p className="muted small">Link expenses such as van rental or hotels to a show (from the show's Settlement section, or a transaction's "For gig" box) to count them here.</p>
+            <p className="muted small">Link expenses such as van rental or hotels to a show (from the show's Settlement section, or a transaction's "Linked to" box) to count them here.</p>
           </div>
           <div className="drawer-section">
             <h3>Tour tasks</h3>

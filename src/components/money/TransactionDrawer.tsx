@@ -8,6 +8,7 @@ import { centsToPlain, currencies, matchRule, parseMoney, royaltyStatus, taxCate
 import { Field, orNull, today } from "../common";
 import { CategorySelect, Money, type MoneyRefs } from "./common";
 import { listGigs } from "../../data/liveRepo";
+import { listAgreements, listProducts, listReleases } from "../../data/catalogRepo";
 import { daysBetween } from "../../lib/live";
 import { gigLabel } from "../live/common";
 
@@ -24,7 +25,8 @@ interface Form {
   contactName: string;
   sourcePlatform: string;
   royaltyExpectationId: string;
-  gigId: string;
+  /** "gig:<id>", "release:<id>", "product:<id>", "agreement:<id>" or "". */
+  link: string;
   cleared: boolean;
   notes: string;
 }
@@ -42,7 +44,7 @@ const blank = (accountId: string | null, currency: string): Form => ({
   contactName: "",
   sourcePlatform: "",
   royaltyExpectationId: "",
-  gigId: "",
+  link: "",
   cleared: false,
   notes: "",
 });
@@ -69,6 +71,7 @@ export function TransactionDrawer({
   const [royalties, setRoyalties] = useState<money.RoyaltyRow[]>([]);
   const [rules, setRules] = useState<RuleLike[]>([]);
   const [gigOptions, setGigOptions] = useState<{ id: string; label: string; playOn: string }[]>([]);
+  const [catalogOptions, setCatalogOptions] = useState<{ group: string; type: "release" | "product" | "agreement"; items: { id: string; label: string }[] }[]>([]);
   const [files, setFiles] = useState<Attachment[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -82,6 +85,13 @@ export function TransactionDrawer({
       setRules(ru);
       setGigOptions(gs.filter((g) => g.status !== "cancelled").map((g) => ({ id: g.id, playOn: g.playOn, label: `${g.playOn} · ${gigLabel(g, refs.organizations)}` })));
     });
+    Promise.all([listReleases(), listProducts(), listAgreements()]).then(([rs, ps, as]) =>
+      setCatalogOptions([
+        { group: "Releases", type: "release", items: rs.map((r) => ({ id: r.id, label: `${r.title}${r.releaseOn ? ` (${r.releaseOn.slice(0, 4)})` : ""}` })) },
+        { group: "Merch", type: "product", items: ps.map((p) => ({ id: p.id, label: `${p.name}${p.variant ? ` (${p.variant})` : ""}` })) },
+        { group: "Agreements", type: "agreement", items: as.map((a) => ({ id: a.id, label: a.title })) },
+      ]),
+    );
     if (!id) return;
     (async () => {
       const t = await money.getTransaction(id);
@@ -101,7 +111,7 @@ export function TransactionDrawer({
         contactName,
         sourcePlatform: t.sourcePlatform ?? "",
         royaltyExpectationId: t.royaltyExpectationId ?? "",
-        gigId: t.linkType === "gig" ? (t.linkId ?? "") : "",
+        link: t.linkType && t.linkId ? `${t.linkType}:${t.linkId}` : "",
         cleared: t.cleared,
         notes: t.notes ?? "",
       });
@@ -151,12 +161,7 @@ export function TransactionDrawer({
         royaltyExpectationId: orNull(form.royaltyExpectationId),
         cleared: form.cleared,
         notes: orNull(form.notes),
-        // A gig link replaces any other link; other link types (later phases) are kept.
-        ...(form.gigId
-          ? { linkType: "gig" as const, linkId: form.gigId }
-          : txn?.linkType && txn.linkType !== "gig"
-            ? { linkType: txn.linkType, linkId: txn.linkId }
-            : { linkType: null, linkId: null }),
+        ...(form.link ? { linkType: form.link.split(":")[0] as "gig" | "release" | "product" | "agreement", linkId: form.link.slice(form.link.indexOf(":") + 1) } : { linkType: null, linkId: null }),
         externalId: txn?.externalId ?? null,
       });
       onSaved(saved);
@@ -303,16 +308,29 @@ export function TransactionDrawer({
             </select>
           </Field>
         )}
-        <Field label="For gig" wide>
-          <select value={form.gigId} onChange={(e) => set("gigId", e.target.value)}>
-            <option value="">Not linked to a gig</option>
-            {[...gigOptions]
-              // Shows nearest the transaction date first.
-              .sort((a, b) => Math.abs(daysBetween(form.occurredOn || a.playOn, a.playOn)) - Math.abs(daysBetween(form.occurredOn || b.playOn, b.playOn)))
-              .map((g) => (
-                <option key={g.id} value={g.id}>
-                  {g.label}
-                </option>
+        <Field label="Linked to (gig, release, merch or agreement)" wide>
+          <select aria-label="Linked to" value={form.link} onChange={(e) => set("link", e.target.value)}>
+            <option value="">Not linked</option>
+            <optgroup label="Gigs (nearest first)">
+              {[...gigOptions]
+                // Shows nearest the transaction date first.
+                .sort((a, b) => Math.abs(daysBetween(form.occurredOn || a.playOn, a.playOn)) - Math.abs(daysBetween(form.occurredOn || b.playOn, b.playOn)))
+                .map((g) => (
+                  <option key={g.id} value={`gig:${g.id}`}>
+                    {g.label}
+                  </option>
+                ))}
+            </optgroup>
+            {catalogOptions
+              .filter((o) => o.items.length > 0)
+              .map((o) => (
+                <optgroup key={o.type} label={o.group}>
+                  {o.items.map((i) => (
+                    <option key={i.id} value={`${o.type}:${i.id}`}>
+                      {i.label}
+                    </option>
+                  ))}
+                </optgroup>
               ))}
           </select>
         </Field>

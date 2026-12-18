@@ -8,18 +8,41 @@ import { formatMoney } from "../../lib/money";
 import { today } from "../common";
 import { StatusPill, gigLabel, useLiveRefs, type LiveRefs } from "./common";
 import { GigDrawer } from "./GigDrawer";
+import * as cat from "../../data/catalogRepo";
+import { agreementTypeLabels, releaseStatusLabels, releaseTypeLabels } from "../../lib/catalog";
+import { agreementPaid } from "../catalog/AgreementsPage";
 
 type View = "month" | "agenda";
 
 interface DayItem {
   key: string;
-  kind: "gig" | "task" | "deposit";
+  kind: "gig" | "task" | "deposit" | "release" | "agreement";
   label: string;
   gig?: Gig;
   task?: Task;
+  /** Release or agreement id. */
+  refId?: string;
 }
 
-function itemsByDay(refs: LiveRefs, tasks: Task[], showTasks: boolean): Map<string, DayItem[]> {
+interface CatalogDates {
+  releases: cat.Release[];
+  agreements: cat.Agreement[];
+  paid: Map<string, number>;
+}
+
+/** Agreement dates worth seeing on a calendar: renewal, end, payment due and the notice deadline. */
+export function agreementDates(a: cat.Agreement, paidCents = 0): { key: string; on: string; label: string }[] {
+  if (a.status === "expired" || a.status === "terminated") return [];
+  const out: { key: string; on: string; label: string }[] = [];
+  const pivot = a.renewalOn ?? a.endOn;
+  if (pivot && a.noticeDays && (a.status === "signed" || a.status === "active")) out.push({ key: "notice", on: addDays(pivot, -a.noticeDays), label: `Notice deadline: ${a.title}` });
+  if (a.renewalOn) out.push({ key: "renewal", on: a.renewalOn, label: `Renews: ${a.title}` });
+  if (a.endOn && !a.autoRenews) out.push({ key: "end", on: a.endOn, label: `Ends: ${a.title}` });
+  if (a.paymentDueOn && a.feeCents && paidCents < a.feeCents) out.push({ key: "payment", on: a.paymentDueOn, label: `Payment ${formatMoney(a.feeCents, a.currency)} due: ${a.title}` });
+  return out;
+}
+
+function itemsByDay(refs: LiveRefs, tasks: Task[], showTasks: boolean, catalog: CatalogDates): Map<string, DayItem[]> {
   const out = new Map<string, DayItem[]>();
   const push = (d: string, item: DayItem) => out.set(d, [...(out.get(d) ?? []), item]);
   for (const g of refs.gigs) {
@@ -29,12 +52,22 @@ function itemsByDay(refs: LiveRefs, tasks: Task[], showTasks: boolean): Map<stri
       push(g.depositDueOn, { key: `d-${g.id}`, kind: "deposit", label: `Deposit ${formatMoney(g.depositCents, g.currency)} due: ${gigLabel(g, refs.organizations)}`, gig: g });
     }
   }
+  for (const r of catalog.releases) {
+    if (r.releaseOn && r.status !== "cancelled") push(r.releaseOn, { key: `r-${r.id}`, kind: "release", label: `Release: ${r.title}`, refId: r.id });
+  }
+  for (const a of catalog.agreements) for (const d of agreementDates(a, catalog.paid.get(a.id))) push(d.on, { key: `a-${a.id}-${d.key}`, kind: "agreement", label: d.label, refId: a.id });
   if (showTasks) for (const t of tasks) if (t.dueOn && !t.doneAt) push(t.dueOn, { key: `t-${t.id}`, kind: "task", label: t.title, task: t });
   return out;
 }
 
-export function CalendarPage() {
+export function CalendarPage({ onOpenRelease, onOpenAgreement }: { onOpenRelease: (id: string) => void; onOpenAgreement: (id: string) => void }) {
   const refs = useLiveRefs();
+  const [catalog, setCatalog] = useState<CatalogDates>({ releases: [], agreements: [], paid: new Map() });
+  useEffect(() => {
+    Promise.all([cat.listReleases(), cat.listAgreements(), cat.catalogMoney(), cat.agreementRoyaltyMoney()])
+      .then(([releases, agreements, money, royaltyMoney]) => setCatalog({ releases, agreements, paid: agreementPaid({ agreements, money, royaltyMoney }) }))
+      .catch(() => {});
+  }, []);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [view, setView] = useState<View>("month");
   const [month, setMonth] = useState(() => today().slice(0, 7));
@@ -48,7 +81,7 @@ export function CalendarPage() {
     loadTasks();
   }, [loadTasks]);
 
-  const byDay = useMemo(() => (refs ? itemsByDay(refs, tasks, showTasks) : new Map<string, DayItem[]>()), [refs, tasks, showTasks]);
+  const byDay = useMemo(() => (refs ? itemsByDay(refs, tasks, showTasks, catalog) : new Map<string, DayItem[]>()), [refs, tasks, showTasks, catalog]);
   if (!refs) return <div className="page">Loading…</div>;
 
   const now = today();
@@ -87,6 +120,18 @@ export function CalendarPage() {
         events.push({ uid: `deposit-${g.id}@musiccrm`, title: `Deposit due: ${gigLabel(g, refs!.organizations)}`, date: g.depositDueOn });
       }
     }
+    for (const r of catalog.releases) {
+      if (!r.releaseOn || r.releaseOn < from) continue;
+      events.push({
+        uid: `release-${r.id}@musiccrm`,
+        title: `${r.status === "cancelled" ? "[Cancelled] " : ""}Release: ${r.title}`,
+        date: r.releaseOn,
+        description: [`${releaseTypeLabels[r.type]} · ${releaseStatusLabels[r.status]}`, r.presaveUrl, r.notes].filter(Boolean).join("\n"),
+        status: r.status === "cancelled" ? "CANCELLED" : r.status === "planning" ? "TENTATIVE" : "CONFIRMED",
+      });
+    }
+    for (const a of catalog.agreements)
+      for (const d of agreementDates(a, catalog.paid.get(a.id))) if (d.on >= from) events.push({ uid: `agreement-${a.id}-${d.key}@musiccrm`, title: d.label, date: d.on, description: agreementTypeLabels[a.type] });
     for (const t of tasks) if (t.dueOn && !t.doneAt && t.dueOn >= from) events.push({ uid: `task-${t.id}@musiccrm`, title: `☐ ${t.title}`, date: t.dueOn, start: t.dueTime, minutes: 30, description: t.notes });
     try {
       const path = await saveTextAs(`Music CRM calendar ${now}.ics`, buildIcs(events), "ics");
@@ -159,7 +204,11 @@ export function CalendarPage() {
                     </button>
                   </div>
                   {items.map((i) =>
-                    i.kind === "task" ? (
+                    i.kind === "release" || i.kind === "agreement" ? (
+                      <button key={i.key} className={`cal-item cal-${i.kind}`} title={i.label} onClick={() => (i.kind === "release" ? onOpenRelease(i.refId!) : onOpenAgreement(i.refId!))}>
+                        {i.label}
+                      </button>
+                    ) : i.kind === "task" ? (
                       <div key={i.key} className="cal-item cal-task" title={i.label}>
                         ☐ {i.label}
                       </div>
@@ -188,8 +237,12 @@ export function CalendarPage() {
                 <ul className="timeline">
                   {byDay.get(d)!.map((i) => (
                     <li key={i.key}>
-                      {i.kind === "gig" ? <StatusPill status={i.gig!.status} /> : <span className="pill">{i.kind === "task" ? "Task" : "Deposit"}</span>}
-                      {i.gig ? (
+                      {i.kind === "gig" ? <StatusPill status={i.gig!.status} /> : <span className="pill">{{ task: "Task", deposit: "Deposit", release: "Release", agreement: "Agreement" }[i.kind]}</span>}
+                      {i.refId ? (
+                        <button className="link" onClick={() => (i.kind === "release" ? onOpenRelease(i.refId!) : onOpenAgreement(i.refId!))}>
+                          {i.label}
+                        </button>
+                      ) : i.gig ? (
                         <button className="link" onClick={() => setOpen({ id: i.gig!.id })}>
                           {i.label}
                         </button>
