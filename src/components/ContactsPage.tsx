@@ -9,7 +9,7 @@ import { ScoreBadge, today } from "./common";
 const PAGE = 500;
 type Sort = "name" | "score" | "recent";
 
-export function ContactsPage({ onFindDuplicates, onSaveSegment }: { onFindDuplicates: () => void; onSaveSegment: (f: SegmentFilter) => void }) {
+export function ContactsPage({ onFindDuplicates, onSaveSegment, initialOpen }: { onFindDuplicates: () => void; onSaveSegment: (f: SegmentFilter) => void; initialOpen?: string | null }) {
   const [rows, setRows] = useState<Contact[]>([]);
   const [orgs, setOrgs] = useState<Organization[]>([]);
   const [tags, setTags] = useState<Tag[]>([]);
@@ -19,7 +19,7 @@ export function ContactsPage({ onFindDuplicates, onSaveSegment }: { onFindDuplic
   const [type, setType] = useState<ContactType | "">("");
   const [tag, setTag] = useState("");
   const [sort, setSort] = useState<Sort>("name");
-  const [selected, setSelected] = useState<string | null | "new">(null);
+  const [selected, setSelected] = useState<string | null | "new">(initialOpen ?? null);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {

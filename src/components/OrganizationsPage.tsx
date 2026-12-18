@@ -9,14 +9,14 @@ const fields = ["name", "website", "email", "phone", "address", "city", "region"
 type Form = Record<(typeof fields)[number], string> & { type: OrganizationType };
 const blank: Form = { name: "", type: "venue", website: "", email: "", phone: "", address: "", city: "", region: "", country: "", notes: "" };
 
-export function OrganizationsPage() {
+export function OrganizationsPage({ initialOpen }: { initialOpen?: string | null } = {}) {
   const [orgs, setOrgs] = useState<Organization[]>([]);
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [tags, setTags] = useState<Tag[]>([]);
   const [tagMap, setTagMap] = useState<Map<string, Set<string>>>(new Map());
   const [search, setSearch] = useState("");
   const [type, setType] = useState<OrganizationType | "">("");
-  const [selected, setSelected] = useState<string | "new" | null>(null);
+  const [selected, setSelected] = useState<string | "new" | null>(initialOpen ?? null);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
