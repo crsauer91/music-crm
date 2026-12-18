@@ -1,0 +1,14 @@
+node_modules/
+dist/
+src-tauri/target/
+src-tauri/gen/
+*.log
+.DS_Store
+# Never commit real data, backups or exports
+*.db
+*.db-wal
+*.db-shm
+*.mcrmbak
+MusicCRM-export-*/
+.env
+*.key
