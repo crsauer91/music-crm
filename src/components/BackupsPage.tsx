@@ -16,8 +16,11 @@ const kindLabel: Record<string, string> = {
 
 function totalRecords(m: Manifest | null): string {
   if (!m) return "unreadable";
-  const { contacts = 0 } = m.record_counts;
-  return `${contacts} contact${contacts === 1 ? "" : "s"}`;
+  const { contacts = 0, organizations = 0, interactions = 0 } = m.record_counts;
+  const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
+  return [plural(contacts, "contact"), organizations && plural(organizations, "organization"), interactions && plural(interactions, "interaction")]
+    .filter(Boolean)
+    .join(", ");
 }
 
 export function BackupsPage({ status, onChanged }: { status: BackupStatus; onChanged: () => void }) {

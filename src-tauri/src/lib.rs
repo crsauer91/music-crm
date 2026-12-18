@@ -94,24 +94,81 @@ fn sql_to_json(v: ValueRef<'_>) -> serde_json::Value {
     }
 }
 
+type Rows = Vec<Vec<serde_json::Value>>;
+
+fn run_statement(conn: &Connection, sql: &str, params: Vec<serde_json::Value>) -> Result<Rows, String> {
+    let mut stmt = conn.prepare_cached(sql).map_err(|e| e.to_string())?;
+    let n = stmt.column_count();
+    let params: Vec<SqlValue> = params.into_iter().map(json_to_sql).collect();
+    let mut rows = stmt.query(rusqlite::params_from_iter(params)).map_err(|e| e.to_string())?;
+    let mut out = vec![];
+    while let Some(row) = rows.next().map_err(|e| e.to_string())? {
+        let mut r = Vec::with_capacity(n);
+        for i in 0..n {
+            r.push(sql_to_json(row.get_ref(i).map_err(|e| e.to_string())?));
+        }
+        out.push(r);
+    }
+    Ok(out)
+}
+
+/// Runs statements in one transaction: all of them apply, or none do.
+fn run_batch(conn: &Connection, statements: Vec<Statement>) -> Result<Vec<Rows>, String> {
+    conn.execute_batch("BEGIN IMMEDIATE").map_err(|e| e.to_string())?;
+    let mut results = Vec::with_capacity(statements.len());
+    for s in statements {
+        match run_statement(conn, &s.sql, s.params) {
+            Ok(rows) => results.push(rows),
+            Err(e) => {
+                let _ = conn.execute_batch("ROLLBACK");
+                return Err(e);
+            }
+        }
+    }
+    conn.execute_batch("COMMIT").map_err(|e| e.to_string())?;
+    Ok(results)
+}
+
+#[derive(Deserialize)]
+struct Statement {
+    sql: String,
+    #[serde(default)]
+    params: Vec<serde_json::Value>,
+}
+
 /// Runs one SQL statement and returns its rows as arrays of values.
 #[tauri::command]
-fn db_execute(state: State<AppState>, sql: String, params: Vec<serde_json::Value>) -> Result<Vec<Vec<serde_json::Value>>, String> {
-    state.with_conn(|conn| {
-        let mut stmt = conn.prepare(&sql).map_err(|e| e.to_string())?;
-        let n = stmt.column_count();
-        let params: Vec<SqlValue> = params.into_iter().map(json_to_sql).collect();
-        let mut rows = stmt.query(rusqlite::params_from_iter(params)).map_err(|e| e.to_string())?;
-        let mut out = vec![];
-        while let Some(row) = rows.next().map_err(|e| e.to_string())? {
-            let mut r = Vec::with_capacity(n);
-            for i in 0..n {
-                r.push(sql_to_json(row.get_ref(i).map_err(|e| e.to_string())?));
-            }
-            out.push(r);
-        }
-        Ok(out)
-    })
+fn db_execute(state: State<AppState>, sql: String, params: Vec<serde_json::Value>) -> Result<Rows, String> {
+    state.with_conn(|conn| run_statement(conn, &sql, params))
+}
+
+/// Runs several statements in one transaction (Drizzle's `db.batch`), used by imports, merges and erasure.
+#[tauri::command]
+fn db_batch(state: State<AppState>, statements: Vec<Statement>) -> Result<Vec<Rows>, String> {
+    state.with_conn(|conn| run_batch(conn, statements))
+}
+
+// ---------- files chosen by the user in a dialog ----------
+
+/// Reads a CSV the user picked. Strips a UTF-8 byte-order mark and falls back
+/// to Windows-1252/Latin-1 for files that are not UTF-8 (common in Excel exports).
+#[tauri::command]
+fn read_text_file(path: String) -> Result<String, String> {
+    let bytes = std::fs::read(&path).map_err(|e| format!("Could not read {path}: {e}"))?;
+    Ok(decode_text(&bytes))
+}
+
+fn decode_text(bytes: &[u8]) -> String {
+    let bytes = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
+    match std::str::from_utf8(bytes) {
+        Ok(s) => s.to_string(),
+        Err(_) => bytes.iter().map(|&b| b as char).collect(),
+    }
+}
+
+#[tauri::command]
+fn write_text_file(path: String, contents: String) -> Result<(), String> {
+    std::fs::write(&path, contents).map_err(|e| format!("Could not save {path}: {e}"))
 }
 
 // ---------- backups ----------
@@ -265,6 +322,9 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             db_execute,
+            db_batch,
+            read_text_file,
+            write_text_file,
             backup_status,
             set_backup_dir,
             backup_now,
@@ -294,4 +354,43 @@ fn show_startup_error(app: &AppHandle, message: &str) {
         .kind(MessageDialogKind::Error)
         .title("Music CRM")
         .blocking_show();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn batch_rolls_back_everything_on_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = db::open(&dir.path().join("t.db")).unwrap();
+        db::migrate(&mut conn).unwrap();
+        let stmt = |sql: &str, p: Vec<serde_json::Value>| Statement { sql: sql.into(), params: p };
+        let err = run_batch(
+            &conn,
+            vec![
+                stmt("INSERT INTO contacts (id, name) VALUES (?, ?)", vec!["1".into(), "Ada".into()]),
+                stmt("INSERT INTO contacts (id, name) VALUES (?, ?)", vec!["2".into(), serde_json::Value::Null]),
+            ],
+        );
+        assert!(err.is_err());
+        let n: i64 = conn.query_row("SELECT COUNT(*) FROM contacts", [], |r| r.get(0)).unwrap();
+        assert_eq!(n, 0);
+
+        let ok = run_batch(
+            &conn,
+            vec![
+                stmt("INSERT INTO contacts (id, name) VALUES (?, ?)", vec!["1".into(), "Ada".into()]),
+                stmt("SELECT name FROM contacts", vec![]),
+            ],
+        )
+        .unwrap();
+        assert_eq!(ok[1], vec![vec![serde_json::Value::from("Ada")]]);
+    }
+
+    #[test]
+    fn decodes_bom_and_latin1() {
+        assert_eq!(decode_text(b"\xEF\xBB\xBFname\n"), "name\n");
+        assert_eq!(decode_text(b"Beyonc\xE9"), "Beyonc\u{e9}");
+    }
 }
