@@ -262,3 +262,15 @@ table.compact td { padding: 0.25rem 0.4rem; font-size: 0.92em; }
 .guide code { background: var(--bg); border-radius: 4px; padding: 0 0.25rem; }
 .report-text { width: 100%; margin-top: 0.75rem; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.85em; }
 .sidebar { overflow-y: auto; }
+
+/* ---------- 0.7: app lock and backup encryption ---------- */
+.lock-screen { position: fixed; inset: 0; display: grid; place-items: center; background: var(--bg); z-index: 100; }
+.lock-card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 2rem; width: min(360px, 90vw); display: flex; flex-direction: column; gap: 0.75rem; box-shadow: 0 10px 40px rgba(0, 0, 0, 0.12); }
+.lock-card .brand { padding: 0; }
+.lock-card h1 { margin: 0; }
+.lock-card p { margin: 0; }
+.form-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 0.75rem; margin: 0.75rem 0; max-width: 640px; }
+.badge { display: inline-block; font-size: 0.75em; font-weight: 600; padding: 0.1rem 0.5rem; border-radius: 999px; background: var(--bg); color: var(--muted); border: 1px solid var(--border); vertical-align: middle; margin-left: 0.4rem; }
+.badge.ok { color: var(--ok); border-color: var(--ok); }
+.warning-box { border-left: 3px solid var(--warn); background: var(--bg); padding: 0.6rem 0.8rem; border-radius: 4px; }
+.sidebar { overflow-y: auto; min-height: 0; }
